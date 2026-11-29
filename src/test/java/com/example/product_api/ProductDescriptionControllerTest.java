@@ -100,7 +100,7 @@ class ProductDescriptionControllerTest {
             .thenThrow(new AiClientException("secret internal detail"));
         MockMvc realServiceMockMvc = MockMvcBuilders
             .standaloneSetup(new ProductDescriptionController(
-                new ProductDescriptionService(productService, aiDescriptionClient)))
+                new ProductDescriptionService(productService, aiDescriptionClient, allowingRateLimiter())))
             .setControllerAdvice(new GlobalExceptionHandler())
             .build();
 
@@ -109,6 +109,23 @@ class ProductDescriptionControllerTest {
             .andExpect(jsonPath("$.message").value("AI service error"))
             .andExpect(content().string(not(containsString("secret"))))
             .andExpect(content().string(not(containsString("AiClientException"))));
+    }
+
+    @Test
+    void exceededLimitReturnsTooManyRequests() throws Exception {
+        when(productDescriptionService.generate(1L))
+            .thenThrow(new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "AI request limit exceeded"));
+
+        mockMvc.perform(post("/products/1/generate-description"))
+            .andExpect(status().isTooManyRequests())
+            .andExpect(jsonPath("$.status").value(429))
+            .andExpect(jsonPath("$.message").value("AI request limit exceeded"));
+    }
+
+    private AiRateLimiter allowingRateLimiter() {
+        AiRateLimiter aiRateLimiter = mock(AiRateLimiter.class);
+        when(aiRateLimiter.tryAcquire()).thenReturn(true);
+        return aiRateLimiter;
     }
 
     @Test

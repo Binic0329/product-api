@@ -39,7 +39,7 @@ AI가 구현 중 문제를 발견하면 **임의로 수정하지 않고 먼저 �
 
 AI가 "완료"라고 보고해도 아래 단계로 직접 확인했습니다.
 
-1. 자동화 테스트 실행 (현재 149개)
+1. 자동화 테스트 실행 (현재 165개)
 2. 실제 서버를 띄워 API 요청으로 상태 코드 확인
 3. MySQL에 직접 접속해 `SELECT`로 저장 결과 확인
 4. 서버 재시작 후에도 데이터가 유지되는지 확인
@@ -79,7 +79,7 @@ AI는 값이 아닌 **설정 여부만** 확인하도록 했습니다.
 | POST | `/products` | 상품 등록 | 201 | 400 |
 | PUT | `/products/{id}` | 상품 수정 | 200 | 400, 404 |
 | DELETE | `/products/{id}` | 상품 삭제 | 204 | 404 |
-| POST | `/products/{id}/generate-description` | AI 상품 설명 초안 생성 (저장 안 함) | 200 | 404, 502, 503, 504 |
+| POST | `/products/{id}/generate-description` | AI 상품 설명 초안 생성 (저장 안 함) | 200 | 404, 429, 502, 503, 504 |
 | PUT | `/products/{id}/description` | 검토한 상품 설명 저장 | 200 | 400, 404 |
 
 **AI 설명 검토·저장 흐름 (Story 10)**
@@ -155,6 +155,7 @@ AI 구현체는 설정(`AI_CLIENT` 환경 변수)으로 고릅니다. 기본값�
 |---|---|---|
 | 없는 상품 (AI 호출 안 함) | 404 | `Product not found` |
 | AI 오류 응답(인증 실패, 5xx 등), 연결 실패, 빈 응답, 잘못된 응답 구조, 끝까지 생성되지 않은 응답(`finishReason`이 `STOP`이 아님) | 502 | `AI service error` |
+| 우리 서버의 호출 제한 초과 (AI 호출 안 함) | 429 | `AI request limit exceeded` |
 | AI 요청 한도 초과 (Gemini 429) | 503 | `AI service unavailable` |
 | AI 응답 지연 (타임아웃) | 504 | `AI service timeout` |
 
@@ -163,6 +164,19 @@ Story 12에서 실제 응답을 측정해 규칙을 보강했습니다: 존댓�
 규칙은 Gemini의 system instruction으로, 상품 정보는 사용자 메시지로 나눠 보냅니다.
 
 AI 호출부는 `AiDescriptionClient` 인터페이스로 분리되어 있어(Story 8), Story 9에서는 기존 코드를 거의 바꾸지 않고 Gemini 구현체만 추가했습니다.
+
+**호출 제한과 사용량 기록 (Story 13)**
+
+- 설명 생성은 서버 전체에서 **1분에 10회**까지 허용합니다. 넘으면 AI를 호출하지 않고 429를 응답합니다. Stub 모드에도 적용됩니다.
+- 환경 변수 `AI_RATE_LIMIT_PER_MINUTE`로 바꿀 수 있습니다 (Docker Compose는 `.env`에 적어도 됩니다). 0은 전부 차단하고, 음수면 서버가 시작되지 않습니다.
+- 없는 상품(404) 요청은 세지 않고, AI 호출이 실패해도 1회로 셉니다.
+- 고정 윈도우 방식이라 분이 바뀌는 경계에서는 짧은 시간에 최대 20회가 통과할 수 있습니다. 횟수는 서버 메모리에 있어 재시작하면 0부터 셉니다.
+- AI를 호출할 때마다 서버 로그에 결과(`success`, `timeout`, `unavailable`, `error`)와 걸린 시간을 남기고, Gemini 모드에서는 토큰 수도 남깁니다. API 키와 설명 본문은 남기지 않습니다.
+
+```
+AI tokens model=gemini-3.5-flash-lite prompt=120 candidates=35 thoughts=0 total=155
+AI usage productId=1 outcome=success elapsedMs=842
+```
 
 **오류 응답 형식**
 
@@ -190,7 +204,8 @@ src/main/java/com/example/product_api
 ├── ApiErrorResponse.java       # 오류 응답 형식
 ├── HelloController.java        # GET /hello 학습용 엔드포인트 (상품 API와 무관)
 ├── ProductDescriptionController.java # AI 상품 설명 생성 API
-├── ProductDescriptionService.java    # 상품 조회 → AI 호출 → AI 오류를 502/503/504로 변환
+├── ProductDescriptionService.java    # 상품 조회 → 호출 제한 → AI 호출 → 오류 변환, 사용량 로그
+├── AiRateLimiter.java                # 1분 단위 AI 호출 제한 (Story 13)
 ├── ProductDescriptionResponse.java   # 설명 생성 응답 DTO
 ├── AiDescriptionClient.java          # AI 호출 인터페이스
 ├── StubAiDescriptionClient.java      # 실제 호출 없는 Stub 구현 (Story 8, 기본값)
@@ -214,7 +229,7 @@ src/main/resources/db/migration
 
 요청 흐름: `Controller → Service → Repository → MySQL`
 
-설명 생성 흐름: `ProductDescriptionController → ProductDescriptionService → (ProductService로 상품 조회) → AiDescriptionClient`
+설명 생성 흐름: `ProductDescriptionController → ProductDescriptionService → (ProductService로 상품 조회) → AiRateLimiter → AiDescriptionClient`
 
 ## 실행 방법
 
@@ -281,7 +296,7 @@ AI_CLIENT=gemini GEMINI_API_KEY=<발급받은 키> ./mvnw spring-boot:run
 - Stub 모드로 돌아가려면 새 터미널에서 실행하거나 `Remove-Item Env:AI_CLIENT`로 변수를 지웁니다.
 - 모델 이름, API 주소, 타임아웃(연결 5초, 응답 20초)은 `src/main/resources/application.properties`의 `ai.gemini.*`에서 바꿀 수 있습니다.
 - 키는 URL이 아닌 `x-goog-api-key` 헤더로 보내며, 코드·설정 파일·로그·테스트에 남기지 않습니다.
-- 무료 등급은 분당·일일 요청 수 제한이 있습니다. 한도를 넘으면 Gemini가 429를 돌려주고, 이 API는 503 `AI service unavailable`로 응답합니다. 정확한 한도는 Google AI Studio의 안내를 확인하세요.
+- 무료 등급은 분당·일일 요청 수 제한이 있습니다. 한도를 넘으면 Gemini가 429를 돌려주고, 이 API는 503 `AI service unavailable`로 응답합니다. 이와 별개로 우리 서버의 1분 호출 제한을 넘으면 429입니다. 정확한 한도는 Google AI Studio의 안내를 확인하세요.
 
 ### 5. 기존 DB를 Flyway로 전환 (Story 9 이전에 만든 DB, 한 번만)
 
@@ -345,10 +360,12 @@ Java·MySQL 설치 없이 Docker만으로 앱과 MySQL을 함께 띄웁니다. D
 | `GlobalExceptionHandlerTest` | MockMvc | 오류 응답 형식, 내부 정보 비노출 |
 | `ProductApiIntegrationTest` | Spring Boot + H2 | Controller부터 DB까지 실제 저장·수정·삭제 |
 | `StubAiDescriptionClientTest` | 단위 테스트 | Stub 설명 문구, 가격 쉼표 형식, 경계값 |
-| `ProductDescriptionServiceTest` | Mockito (가짜 Service, 가짜 AI) | 404 시 AI 미호출, AI 실패 502, 한도 초과 503, 지연 504, 빈 응답 502 |
+| `ProductDescriptionServiceTest` | Mockito (가짜 Service, 가짜 AI) | 404 시 AI 미호출, 호출 제한 429, AI 실패 502, 한도 초과 503, 지연 504, 빈 응답 502, 사용량 로그 |
 | `ProductDescriptionControllerTest` | MockMvc + 가짜 Service | 상태 코드, 오류 형식, AI 내부 메시지 비노출 |
 | `ProductDescriptionIntegrationTest` | Spring Boot + H2 (Stub 모드) | 설명 생성 후 DB가 바뀌지 않았는지 확인 |
-| `GeminiAiDescriptionClientTest` | 가짜 Gemini 서버 (localhost) | 요청 형식(모델 경로, 키 헤더, 프롬프트), 응답 파싱, 401/403/5xx·429·타임아웃·연결 실패·잘못된 응답·잘린 응답 구분 |
+| `GeminiAiDescriptionClientTest` | 가짜 Gemini 서버 (localhost) | 요청 형식(모델 경로, 키 헤더, 프롬프트), 응답 파싱, 401/403/5xx·429·타임아웃·연결 실패·잘못된 응답·잘린 응답 구분, 토큰 수 로그 |
+| `AiRateLimiterTest` | 가짜 Clock | 10회 허용 / 11회 거부, 다음 분에 초기화, 한도 0, 음수면 시작 실패, 동시 호출 |
+| `AiRateLimitIntegrationTest` | Spring Boot + H2 (한도 2) | 3번째 호출 429, 404는 한도를 쓰지 않음 |
 | `AiClientSelectionTest` | Spring 컨텍스트 | 설정에 따라 Stub/Gemini 중 하나만 등록, 키 없으면 시작 실패 |
 | `GeminiDescriptionIntegrationTest` | Spring Boot + H2 + 가짜 Gemini 서버 | Gemini 모드에서 Controller부터 Gemini 호출까지 연결, 오류별 상태 코드 |
 | `DescriptionReviewFlowIntegrationTest` | Spring Boot + H2 | 등록 → 초안 생성(저장 안 됨) → 검토한 설명 저장 → 조회, 수정 시 설명 유지 |
@@ -408,7 +425,7 @@ v2에서는 금지 규칙만 늘리자 점수(규칙 위반 수)는 좋아졌지
 | 10 | AI 설명 검토 후 저장 (`PUT /products/{id}/description`), 상품 응답 DTO(`ProductResponse`) 도입, Flyway로 스키마 관리 전환 |
 | 11 | Dockerfile(멀티 스테이지, non-root 실행) + Docker Compose(앱 + MySQL, healthcheck, 볼륨), 계정은 `.env`로 분리 |
 | 12 | AI 설명 품질 측정과 프롬프트 개선 (실제 응답 기록 + 채점기, 프롬프트 v1→v4 통과 3/8→7/8) |
-| 13 | AI API 호출 보호 (호출 횟수 제한, 사용량 기록) — 예정 |
+| 13 | AI API 호출 보호 (1분 호출 제한 429, 호출 결과·시간·토큰 로그) |
 
 > Story 1~6은 Git 도입 전에 진행했으며, 그 결과가 첫 커밋에 포함되어 있습니다.
 > 이후 변경 사항은 Story 단위로 기록합니다.

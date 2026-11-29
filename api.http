@@ -70,7 +70,8 @@ GET {{baseUrl}}/products/{{tempProduct.response.body.$.id}}
 # 서버를 어떻게 켰는지에 따라 결과가 다르다.
 #  - 기본 실행: Stub 모드 → "Monitor은(는) 200,000원에 판매되는 상품입니다."
 #  - Gemini 모드: PowerShell에서 $env:AI_CLIENT="gemini", $env:GEMINI_API_KEY 설정 후 서버 실행
-#    → Gemini가 만든 한국어 설명. 한도 초과 시 503, 응답 지연 시 504, 그 밖의 AI 오류는 502
+#    → Gemini가 만든 한국어 설명. Gemini 한도 초과 시 503, 응답 지연 시 504, 그 밖의 AI 오류는 502
+# 두 모드 모두 서버 전체에서 1분에 10번까지만 생성할 수 있다. 넘으면 429
 # Gemini 모드에서는 요청마다 무료 한도가 차감되므로 필요한 만큼만 실행한다.
 
 ### [설명 1] 방금 등록한 상품의 설명 생성 (200) - [정상 1] 먼저 실행
@@ -95,6 +96,9 @@ POST {{baseUrl}}/products/{{mouseProduct.response.body.$.id}}/generate-descripti
 
 ### [설명 5] Wireless Mouse 상품에는 아직 설명이 없다 (200, description: null)
 GET {{baseUrl}}/products/{{mouseProduct.response.body.$.id}}
+
+### [설명 6] 호출 제한 확인 (Stub 모드에서) - 같은 분(시계 기준)에 [설명 1]·[설명 4] 등을 합쳐 10번을 넘으면 429, AI request limit exceeded
+POST {{baseUrl}}/products/{{mouseProduct.response.body.$.id}}/generate-description
 
 
 ### ===== 설명 검토 후 저장 (Story 10) =====

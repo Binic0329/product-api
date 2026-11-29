@@ -10,10 +10,14 @@ import java.time.Duration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 // 가짜 Gemini 서버(localhost)에 실제 HTTP 요청을 보내, 요청 형식·응답 파싱·오류 구분을 검증한다
+@ExtendWith(OutputCaptureExtension.class)
 class GeminiAiDescriptionClientTest {
 
     private static final String API_KEY = "test-api-key";
@@ -166,6 +170,30 @@ class GeminiAiDescriptionClientTest {
         assertThatThrownBy(() -> client.generate("Keyboard", 50000))
             .isExactlyInstanceOf(AiClientException.class)
             .hasMessage("Gemini response could not be read");
+    }
+
+    // 토큰 수는 로그에 남기고, API 키와 설명 본문은 남기지 않는다
+    @Test
+    void logsTokenUsageWithoutKeyOrText(CapturedOutput output) {
+        server.respond(200, """
+            {"candidates":[{"content":{"parts":[{"text":"비밀 설명 본문입니다."}]},"finishReason":"STOP"}],
+             "usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":35,"totalTokenCount":355,"thoughtsTokenCount":200}}
+            """);
+
+        assertThat(client.generate("Keyboard", 50000)).isEqualTo("비밀 설명 본문입니다.");
+        assertThat(output.getAll())
+            .contains("AI tokens model=test-model prompt=120 candidates=35 thoughts=200 total=355")
+            .doesNotContain(API_KEY)
+            .doesNotContain("비밀 설명 본문");
+    }
+
+    // usageMetadata가 없어도 응답은 정상 처리한다
+    @Test
+    void missingUsageMetadataIsAllowed(CapturedOutput output) {
+        server.respondWithText("설명");
+
+        assertThat(client.generate("Keyboard", 50000)).isEqualTo("설명");
+        assertThat(output.getAll()).doesNotContain("AI tokens");
     }
 
     // 키가 없으면 객체를 만들 때(서버 시작 시) 바로 실패한다
