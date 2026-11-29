@@ -9,6 +9,8 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
@@ -27,6 +29,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 @Component
 @ConditionalOnProperty(name = "ai.client", havingValue = "gemini")
 public class GeminiAiDescriptionClient implements AiDescriptionClient {
+
+    private static final Logger log = LoggerFactory.getLogger(GeminiAiDescriptionClient.class);
 
     // 규칙은 system instruction으로, 상품 정보는 사용자 메시지로 나눠 보낸다
     static final String SYSTEM_INSTRUCTION = """
@@ -108,7 +112,17 @@ public class GeminiAiDescriptionClient implements AiDescriptionClient {
             // 응답 본문이 JSON이 아니거나 읽을 수 없는 경우
             throw new AiClientException("Gemini response could not be read", ex);
         }
+        logTokenUsage(response);   // 잘린 응답도 토큰은 썼으므로 텍스트를 검사하기 전에 남긴다
         return extractText(response);
+    }
+
+    private void logTokenUsage(GeminiResponse response) {
+        if (response == null || response.usageMetadata() == null) {
+            return;
+        }
+        UsageMetadata usage = response.usageMetadata();
+        log.info("AI tokens model={} prompt={} candidates={} thoughts={} total={}", model,
+            usage.promptTokenCount(), usage.candidatesTokenCount(), usage.thoughtsTokenCount(), usage.totalTokenCount());
     }
 
     static String userPrompt(String name, Integer price) {
@@ -164,7 +178,14 @@ public class GeminiAiDescriptionClient implements AiDescriptionClient {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record GeminiResponse(List<Candidate> candidates, PromptFeedback promptFeedback) {
+    record GeminiResponse(List<Candidate> candidates, PromptFeedback promptFeedback, UsageMetadata usageMetadata) {
+    }
+
+    // 값이 빠져 올 수 있어서 int가 아닌 Integer
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record UsageMetadata(
+        Integer promptTokenCount, Integer candidatesTokenCount, Integer thoughtsTokenCount, Integer totalTokenCount
+    ) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

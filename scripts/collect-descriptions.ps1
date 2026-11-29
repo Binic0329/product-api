@@ -45,6 +45,10 @@ $results = foreach ($sample in $samples) {
     $id = $created.Json.id
     try {
         $generated = Invoke-Api POST "/products/$id/generate-description" $null
+        # 호출 제한은 프롬프트 품질과 무관하므로 기록에 섞지 않고 중단한다 (만든 상품은 finally에서 삭제)
+        if ($generated.Status -eq 429) {
+            throw "호출 제한(429)으로 중단, 파일은 저장하지 않음. 1분 뒤 다시 실행 (서버의 1분 한도는 $($samples.Count) 이상이어야 함)"
+        }
         Write-Host "[$($generated.Status)] $($sample.name.Substring(0, [Math]::Min(20, $sample.name.Length)))"
         [ordered]@{
             name        = $sample.name

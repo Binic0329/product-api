@@ -2,24 +2,34 @@ package com.example.product_api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.stream.Stream;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
+@ExtendWith(OutputCaptureExtension.class)
 class ProductDescriptionServiceTest {
 
     private ProductService productService;
     private AiDescriptionClient aiDescriptionClient;
+    private AiRateLimiter aiRateLimiter;
     private ProductDescriptionService productDescriptionService;
 
     @BeforeEach
@@ -27,7 +37,10 @@ class ProductDescriptionServiceTest {
         // 가짜 ProductService와 가짜 AI를 넣어, 실제 DB나 AI 호출 없이 Service 규칙만 검증한다
         productService = mock(ProductService.class);
         aiDescriptionClient = mock(AiDescriptionClient.class);
-        productDescriptionService = new ProductDescriptionService(productService, aiDescriptionClient);
+        aiRateLimiter = mock(AiRateLimiter.class);
+        when(aiRateLimiter.tryAcquire()).thenReturn(true);
+        productDescriptionService =
+            new ProductDescriptionService(productService, aiDescriptionClient, aiRateLimiter);
     }
 
     @Test
@@ -50,7 +63,56 @@ class ProductDescriptionServiceTest {
 
         assertThatThrownBy(() -> productDescriptionService.generate(99L))
             .satisfies(ex -> assertStatus(ex, HttpStatus.NOT_FOUND, "Product not found"));
+        verifyNoInteractions(aiDescriptionClient, aiRateLimiter);   // 없는 상품은 한도도 쓰지 않는다
+    }
+
+    @Test
+    void exceededLimitReturnsTooManyRequestsWithoutCallingAi() {
+        when(productService.findById(1L)).thenReturn(product(1L, "Keyboard", 50000));
+        when(aiRateLimiter.tryAcquire()).thenReturn(false);
+
+        assertThatThrownBy(() -> productDescriptionService.generate(1L))
+            .satisfies(ex -> assertStatus(ex, HttpStatus.TOO_MANY_REQUESTS, "AI request limit exceeded"));
         verifyNoInteractions(aiDescriptionClient);
+    }
+
+    // AI 호출이 실패해도 요청은 나갔으므로 1회로 센다
+    @Test
+    void failedAiCallStillUsesLimit() {
+        when(productService.findById(1L)).thenReturn(product(1L, "Keyboard", 50000));
+        when(aiDescriptionClient.generate("Keyboard", 50000)).thenThrow(new AiClientException("boom"));
+
+        assertThatThrownBy(() -> productDescriptionService.generate(1L))
+            .isInstanceOf(ResponseStatusException.class);
+        verify(aiRateLimiter).tryAcquire();
+    }
+
+    // 사용량 로그에는 결과와 걸린 시간만 남고, 설명 본문은 남지 않는다
+    @ParameterizedTest
+    @MethodSource("aiOutcomes")
+    void logsUsageForEveryAiCall(RuntimeException failure, String outcome, CapturedOutput output) {
+        when(productService.findById(1L)).thenReturn(product(1L, "Keyboard", 50000));
+        if (failure == null) {
+            when(aiDescriptionClient.generate("Keyboard", 50000)).thenReturn("비밀 설명 본문입니다.");
+            productDescriptionService.generate(1L);
+        } else {
+            when(aiDescriptionClient.generate("Keyboard", 50000)).thenThrow(failure);
+            assertThatThrownBy(() -> productDescriptionService.generate(1L))
+                .isInstanceOf(RuntimeException.class);
+        }
+
+        assertThat(output.getAll())
+            .containsPattern("AI usage productId=1 outcome=" + outcome + " elapsedMs=\\d+")
+            .doesNotContain("비밀 설명 본문");
+    }
+
+    static Stream<Arguments> aiOutcomes() {
+        return Stream.of(
+            arguments(null, "success"),
+            arguments(new AiTimeoutException("t"), "timeout"),
+            arguments(new AiUnavailableException("u"), "unavailable"),
+            arguments(new AiClientException("c"), "error"),
+            arguments(new IllegalStateException("bug"), "error"));
     }
 
     @Test

@@ -34,7 +34,8 @@
 | `GlobalExceptionHandler` | `@RestControllerAdvice`. 모든 오류를 `ApiErrorResponse` 형식으로 변환 |
 | `ApiErrorResponse` | 오류 응답 record `{status, message}` |
 | `ProductDescriptionController` | `POST /products/{id}/generate-description`. `ProductController`와 분리해 CRUD 코드·테스트를 건드리지 않는다 |
-| `ProductDescriptionService` | 상품 조회(404 재사용) → AI 호출 → AI 예외를 502/503/504로 변환. 느린 AI 호출 중 DB 연결을 잡지 않도록 `@Transactional`을 붙이지 않고 `spring.jpa.open-in-view=false`를 유지한다 |
+| `ProductDescriptionService` | 상품 조회(404 재사용) → 호출 제한(429) → AI 호출 → AI 예외를 502/503/504로 변환, 사용량 로그. 느린 AI 호출 중 DB 연결을 잡지 않도록 `@Transactional`을 붙이지 않고 `spring.jpa.open-in-view=false`를 유지한다 |
+| `AiRateLimiter` | AI 호출을 서버 전체에서 1분 단위로 제한(고정 윈도우, `synchronized`). `Clock`은 `ProductApiApplication`의 Bean (Story 13) |
 | `AiDescriptionClient` | AI 호출 인터페이스. 구현체는 HTTP·SDK 예외를 `AiClientException`/`AiUnavailableException`/`AiTimeoutException`으로 바꿔 던진다 |
 | `StubAiDescriptionClient` | 실제 호출 없이 고정 문구를 돌려주는 구현체 (Story 8). `ai.client`가 없거나 `stub`일 때 등록 |
 | `GeminiAiDescriptionClient` | Gemini `generateContent` REST 호출 (Story 9). `ai.client=gemini`일 때만 등록. `RestClient` + JDK HttpClient 타임아웃, 키는 `x-goog-api-key` 헤더 |
@@ -54,7 +55,7 @@
 | POST | `/products` | 201 | 400 |
 | PUT | `/products/{id}` | 200 | 400, 404 |
 | DELETE | `/products/{id}` | 204 | 404 |
-| POST | `/products/{id}/generate-description` | 200 | 404, 502, 503, 504 |
+| POST | `/products/{id}/generate-description` | 200 | 404, 429, 502, 503, 504 |
 | PUT | `/products/{id}/description` | 200 | 400, 404 |
 
 상품 응답 (`ProductResponse`): `{"id": 1, "name": "...", "price": 1000, "description": null}`. 필드 순서는 id, name, price, description
@@ -72,6 +73,9 @@
 - `AiClientException`(오류 상태 코드, 연결 실패, 응답 구조 이상, `finishReason`이 있는데 `STOP`이 아님), AI 응답이 `null`/빈 문자열/공백만: 502 `AI service error`
 - `AiUnavailableException`(Gemini 429): 503 `AI service unavailable`
 - `AiTimeoutException`: 504 `AI service timeout`
+- 호출 제한 초과: 429 `AI request limit exceeded`, AI를 호출하지 않는다. Gemini의 429(→503)와 구분한다
+- 제한은 서버 전체 1분 10회(`ai.rate-limit.max-requests-per-minute`, 환경 변수 `AI_RATE_LIMIT_PER_MINUTE`). 404는 세지 않고, 실패한 AI 호출은 센다. 0은 전부 차단, 음수면 시작 실패
+- 사용량 로그: 호출마다 `AI usage productId= outcome= elapsedMs=`, Gemini는 `AI tokens ...` 추가. API 키·프롬프트·설명 본문은 로그에 넣지 않는다
 - 그 밖의 예외는 502로 감추지 않는다 (기존 규칙대로 500)
 - AI 호출 실패 시 임의의 성공 응답(대체 문구)을 만들어 반환하지 않는다
 - 프롬프트 규칙(`GeminiAiDescriptionClient.SYSTEM_INSTRUCTION`): 한국어 1~3문장, 존댓말로 끝냄, 제공된 이름·가격만 사용, 없는 사양·브랜드를 지어내지 않음, 본문만 출력, 줄바꿈 없이 한 문단, 이름은 한 번만, 이름에서 알 수 있는 용도 설명, 뻔한 홍보 문구 금지 (Story 12, 현재 v4)
@@ -102,8 +106,9 @@
 - 프로필별 설정 파일은 없다
 - `src/test/resources/application.properties`: 테스트는 H2 메모리 DB(`MODE=MySQL`), `ddl-auto=validate`, 테이블은 Flyway가 만든다. 이 파일을 삭제하거나 MySQL로 바꾸지 않는다. 삭제되면 테스트가 실제 MySQL에 연결되어 `deleteAll()`로 실제 데이터를 지울 수 있다
 - AI 설정 (`application.properties`): `ai.client=${AI_CLIENT:stub}`, `ai.gemini.*`(base-url, model, connect-timeout, read-timeout), `ai.gemini.api-key=${GEMINI_API_KEY:}`
+  - 테스트 설정은 호출 제한을 1000으로 둔다 (카운터를 테스트끼리 공유). 제한 테스트만 낮춰서 실행
   - 기본값은 Stub. Gemini 모드인데 키가 비어 있으면 서버 시작 시 `GEMINI_API_KEY is not set`으로 실패한다
-  - 테스트 설정 파일에는 `ai.*`가 없어서 테스트는 기본적으로 Stub 모드다. Gemini 테스트는 `FakeGeminiServer`(localhost)를 쓰고 실제 Google 서버를 호출하지 않는다
+  - 테스트 설정 파일에는 `ai.client`가 없어서 테스트는 기본적으로 Stub 모드다. Gemini 테스트는 `FakeGeminiServer`(localhost)를 쓰고 실제 Google 서버를 호출하지 않는다
   - 실제 Gemini 호출 확인은 사용자가 환경 변수를 직접 설정해 수동으로 한다. AI는 키 값을 요청·출력하지 않는다
 
 Docker (Story 11):
@@ -131,6 +136,7 @@ DB 스키마 (Flyway, Story 10):
 - 출력의 stack trace는 오류 처리 테스트가 의도적으로 남기는 로그다. 성공·실패 판단은 위 XML 합산으로만 한다
 - 확인용 서버를 띄울 때는 사용자의 서버와 겹치지 않도록 다른 포트를 쓰고, 확인 후 반드시 종료한다: `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--server.port=18080"`
 - 실제 MySQL을 건드리지 않는 확인용 서버(H2 + Stub): `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.useTestClasspath=true" "-Dspring-boot.run.arguments=--server.port=18080 --spring.datasource.url=jdbc:h2:mem:verify;MODE=MySQL;DB_CLOSE_DELAY=-1 --spring.datasource.username=sa --spring.datasource.password= --ai.client=stub"`. Docker Desktop이 꺼져 있을 때도 쓴다
+  - 이 서버는 테스트 설정(호출 제한 1000)을 읽는다. 429를 확인하려면 arguments에 `--ai.rate-limit.max-requests-per-minute=10`을 추가한다
 - 확인용 서버 종료: `Get-NetTCPConnection -LocalPort 18080 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }`
 
 CI (GitHub Actions):
@@ -151,10 +157,12 @@ CI (GitHub Actions):
 | `ProductApiIntegrationTest` | `@SpringBootTest` + H2. Controller부터 DB까지 실제 저장·수정·삭제 확인 |
 | `ProductApiApplicationTests` | 컨텍스트 로딩 |
 | `StubAiDescriptionClientTest` | Stub 문구, `Locale.KOREA` 천 단위 쉼표, 0원·255자 경계값 |
-| `ProductDescriptionServiceTest` | Mockito로 가짜 `ProductService`·`AiDescriptionClient` 주입. 404 시 AI 미호출, 502/503/504 변환, 빈 응답 502 |
+| `ProductDescriptionServiceTest` | Mockito로 가짜 `ProductService`·`AiDescriptionClient` 주입. 404 시 AI 미호출, 429, 502/503/504 변환, 빈 응답 502, 사용량 로그 |
 | `ProductDescriptionControllerTest` | MockMvc standaloneSetup. 상태 코드와 오류 형식, AI 내부 메시지 비노출 |
 | `ProductDescriptionIntegrationTest` | `@SpringBootTest` + H2 + 실제 Stub. 응답 확인 후 Repository로 DB가 바뀌지 않았는지 확인 |
 | `GeminiAiDescriptionClientTest` | `FakeGeminiServer`(JDK `HttpServer`, localhost)에 실제 HTTP 요청. 요청 형식, 파싱, 상태 코드별 예외, 타임아웃, 연결 실패, 잘린 응답 |
+| `AiRateLimiterTest` | 가짜 `Clock`. 한도 경계(10/11회), 분이 바뀌면 초기화, 동시 호출 |
+| `AiRateLimitIntegrationTest` | `@SpringBootTest` + H2 + 고정 `Clock`, 한도 2. 3번째 429 |
 | `AiClientSelectionTest` | `ApplicationContextRunner`. `ai.client` 값에 따라 구현체가 하나만 등록되는지, 키 없으면 시작 실패 |
 | `GeminiDescriptionIntegrationTest` | `@SpringBootTest` + H2 + `ai.client=gemini` + `FakeGeminiServer`. 전체 흐름과 오류별 상태 코드 |
 | `DescriptionReviewFlowIntegrationTest` | `@SpringBootTest` + H2. 등록 → 초안 생성(저장 안 됨) → 설명 저장 → 조회, 수정 시 설명 유지, 1000/1001자. Repository로 DB 확인 |

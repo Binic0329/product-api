@@ -29,6 +29,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       AI_CLIENT: ${AI_CLIENT:-stub}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AI_RATE_LIMIT_PER_MINUTE: ${AI_RATE_LIMIT_PER_MINUTE:-10}
     ports:
       - "${APP_PORT:-8080}:8080"
 
