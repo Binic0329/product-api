@@ -42,7 +42,7 @@ class AiRateLimitIntegrationTest {
 
     @Test
     void thirdCallIsRejectedAndMissingProductDoesNotUseLimit() throws Exception {
-        MockMvc mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        MockMvc mockMvc = MockMvcBuilders.webAppContextSetup(context).defaultRequest(TestApiKey.defaultRequest()).build();
         productRepository.deleteAll();   // 테스트용 H2 DB만 비운다
         String url = "/products/" + productRepository.save(new Product("Keyboard", 50000)).getId()
             + "/generate-description";

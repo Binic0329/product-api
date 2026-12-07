@@ -39,7 +39,7 @@ AI가 구현 중 문제를 발견하면 **임의로 수정하지 않고 먼저 �
 
 AI가 "완료"라고 보고해도 아래 단계로 직접 확인했습니다.
 
-1. 자동화 테스트 실행 (현재 165개)
+1. 자동화 테스트 실행 (현재 177개)
 2. 실제 서버를 띄워 API 요청으로 상태 코드 확인
 3. MySQL에 직접 접속해 `SELECT`로 저장 결과 확인
 4. 서버 재시작 후에도 데이터가 유지되는지 확인
@@ -76,11 +76,13 @@ AI는 값이 아닌 **설정 여부만** 확인하도록 했습니다.
 |---|---|---|---|---|
 | GET | `/products` | 전체 상품 조회 | 200 | - |
 | GET | `/products/{id}` | 상품 단건 조회 | 200 | 404 |
-| POST | `/products` | 상품 등록 | 201 | 400 |
-| PUT | `/products/{id}` | 상품 수정 | 200 | 400, 404 |
-| DELETE | `/products/{id}` | 상품 삭제 | 204 | 404 |
-| POST | `/products/{id}/generate-description` | AI 상품 설명 초안 생성 (저장 안 함) | 200 | 404, 429, 502, 503, 504 |
-| PUT | `/products/{id}/description` | 검토한 상품 설명 저장 | 200 | 400, 404 |
+| POST | `/products` | 상품 등록 | 201 | 400, 401 |
+| PUT | `/products/{id}` | 상품 수정 | 200 | 400, 401, 404 |
+| DELETE | `/products/{id}` | 상품 삭제 | 204 | 401, 404 |
+| POST | `/products/{id}/generate-description` | AI 상품 설명 초안 생성 (저장 안 함) | 200 | 401, 404, 429, 502, 503, 504 |
+| PUT | `/products/{id}/description` | 검토한 상품 설명 저장 | 200 | 400, 401, 404 |
+
+**API 키 (Story 14)**: 쓰기 요청(POST·PUT·DELETE)과 AI 호출에는 `X-API-Key` 헤더가 필요합니다. 값은 서버의 환경 변수 `API_KEY`와 같아야 하며, 없거나 틀리면 401 `Invalid or missing API key`입니다. 조회(GET)와 `/hello`는 키 없이 쓸 수 있습니다. 키 검사가 먼저라서 없는 상품이어도 키가 없으면 404가 아니라 401입니다.
 
 **AI 설명 검토·저장 흐름 (Story 10)**
 
@@ -202,6 +204,7 @@ src/main/java/com/example/product_api
 ├── ProductDescriptionRequest.java    # 설명 저장 요청 DTO + 검증 규칙
 ├── GlobalExceptionHandler.java # 전역 예외 처리
 ├── ApiErrorResponse.java       # 오류 응답 형식
+├── ApiKeyInterceptor.java      # 쓰기·AI 호출의 X-API-Key 검사 (Story 14)
 ├── HelloController.java        # GET /hello 학습용 엔드포인트 (상품 API와 무관)
 ├── ProductDescriptionController.java # AI 상품 설명 생성 API
 ├── ProductDescriptionService.java    # 상품 조회 → 호출 제한 → AI 호출 → 오류 변환, 사용량 로그
@@ -253,6 +256,12 @@ DB 계정 정보는 소스 코드에 저장하지 않고 환경 변수로 전달
 |---|---|
 | `DB_USERNAME` | MySQL 사용자 (예: `product_user`) |
 | `DB_PASSWORD` | MySQL 비밀번호 |
+| `API_KEY` | 쓰기 요청과 AI 호출에 요구하는 키 (요청의 `X-API-Key` 헤더와 같아야 함). 비어 있으면 서버가 시작되지 않습니다 (`API_KEY is not set`) |
+
+```powershell
+# Windows (PowerShell) - 현재 터미널 창에서만 유효
+$env:API_KEY = "<직접 정한 긴 임의 문자열>"
+```
 
 ### 3. 서버 실행
 
@@ -319,7 +328,7 @@ Story 9까지는 Hibernate가 `products` 테이블을 만들었기 때문에, Fl
 
 Java·MySQL 설치 없이 Docker만으로 앱과 MySQL을 함께 띄웁니다. Docker Desktop이 실행 중이어야 합니다.
 
-1. `.env.example`을 `.env`로 복사하고 `DB_USERNAME`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`를 채웁니다 (`.env`는 Git에 올라가지 않습니다). `DB_USERNAME`에는 `root`를 쓸 수 없습니다.
+1. `.env.example`을 `.env`로 복사하고 `DB_USERNAME`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `API_KEY`를 채웁니다 (`.env`는 Git에 올라가지 않습니다). `DB_USERNAME`에는 `root`를 쓸 수 없습니다.
 2. 실행·종료
    ```powershell
    docker compose up --build -d   # 빌드 후 백그라운드 실행 → http://localhost:8080
@@ -370,6 +379,8 @@ Java·MySQL 설치 없이 Docker만으로 앱과 MySQL을 함께 띄웁니다. D
 | `GeminiDescriptionIntegrationTest` | Spring Boot + H2 + 가짜 Gemini 서버 | Gemini 모드에서 Controller부터 Gemini 호출까지 연결, 오류별 상태 코드 |
 | `DescriptionReviewFlowIntegrationTest` | Spring Boot + H2 | 등록 → 초안 생성(저장 안 됨) → 검토한 설명 저장 → 조회, 수정 시 설명 유지 |
 | `FlywayMigrationTest` | Spring Boot + H2 | V1·V2 적용, `description` 컬럼(VARCHAR(1000), NULL 허용) |
+| `ApiKeyProtectionIntegrationTest` | Spring Boot + H2 | 키 없음·틀린 키(앞부분만 일치, 길이 다름, 대소문자, 빈 값)면 401이고 DB가 바뀌지 않음, 올바른 키면 통과, 키가 없어도 GET은 200, 없는 상품도 키가 없으면 401 |
+| `ApiKeyStartupTest` | Spring 컨텍스트 | `API_KEY`가 없거나 공백이면 시작 실패 |
 | `DescriptionQualityCheckerTest` | 단위 테스트 | AI 설명 채점기의 규칙별 정상·위반·경계값 (3/4문장, 300/301자, 내용 19/20자 등) |
 | `DescriptionQualityEvaluationTest` | 기록 파일 채점 | 실제 Gemini 응답 기록(v1~v4)을 채점, 현재 프롬프트(v4)는 실패 1건 이하 |
 
@@ -400,7 +411,7 @@ AI 설명이 프롬프트 규칙을 지키는지 숫자로 확인하고, 그 결
 v2에서는 금지 규칙만 늘리자 점수(규칙 위반 수)는 좋아졌지만 설명이 쓸모없어졌습니다. 그래서 "내용 없는 설명" 규칙을 채점기에 추가하고, 금지 대신 무엇을 쓸지 알려 주는 규칙(v3)으로 바꿨습니다.
 같은 프롬프트도 응답이 매번 달라지고 버전마다 한 번씩만 기록했으므로, 현재 프롬프트는 실패 1건까지 허용합니다.
 
-응답을 다시 기록하려면 Gemini 모드로 서버를 띄운 뒤 다른 PowerShell 창에서 실행합니다 (PowerShell 7 필요, 키는 서버만 사용).
+응답을 다시 기록하려면 Gemini 모드로 서버를 띄운 뒤 다른 PowerShell 창에서 실행합니다 (PowerShell 7 필요, Gemini 키는 서버만 사용). 서버의 `API_KEY`와 같은 값을 이 창의 `$env:API_KEY`에도 설정해야 합니다.
 샘플 상품을 등록해 설명을 받고, 스크립트가 만든 상품만 삭제합니다.
 
 ```powershell
@@ -426,6 +437,7 @@ v2에서는 금지 규칙만 늘리자 점수(규칙 위반 수)는 좋아졌지
 | 11 | Dockerfile(멀티 스테이지, non-root 실행) + Docker Compose(앱 + MySQL, healthcheck, 볼륨), 계정은 `.env`로 분리 |
 | 12 | AI 설명 품질 측정과 프롬프트 개선 (실제 응답 기록 + 채점기, 프롬프트 v1→v4 통과 3/8→7/8) |
 | 13 | AI API 호출 보호 (1분 호출 제한 429, 호출 결과·시간·토큰 로그) |
+| 14 | 공개 전 보호 (저장소 비밀값 점검, 쓰기·AI 호출에 `X-API-Key` 요구, 키가 없으면 서버 시작 실패) |
 
 > Story 1~6은 Git 도입 전에 진행했으며, 그 결과가 첫 커밋에 포함되어 있습니다.
 > 이후 변경 사항은 Story 단위로 기록합니다.

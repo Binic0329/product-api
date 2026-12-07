@@ -27,6 +27,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/product_api
       DB_USERNAME: ${DB_USERNAME}
       DB_PASSWORD: ${DB_PASSWORD}
+      API_KEY: ${API_KEY:?API_KEY is not set}
       AI_CLIENT: ${AI_CLIENT:-stub}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       AI_RATE_LIMIT_PER_MINUTE: ${AI_RATE_LIMIT_PER_MINUTE:-10}

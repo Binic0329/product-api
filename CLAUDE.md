@@ -41,6 +41,7 @@
 | `GeminiAiDescriptionClient` | Gemini `generateContent` REST 호출 (Story 9). `ai.client=gemini`일 때만 등록. `RestClient` + JDK HttpClient 타임아웃, 키는 `x-goog-api-key` 헤더 |
 | `AiClientException`, `AiUnavailableException`, `AiTimeoutException` | AI 실패(→502), 요청 한도 초과 429(→503), AI 응답 지연(→504). 뒤의 둘은 `AiClientException`을 상속하므로 Service에서 먼저 잡는다 |
 | `ProductDescriptionResponse` | 설명 생성 응답 record `{productId, description}`. DB에 저장하지 않는다 |
+| `ApiKeyInterceptor` | 쓰기(GET·HEAD·OPTIONS 외 모든 메서드)와 AI 호출에 `X-API-Key` 헤더를 요구하는 인터셉터 + `WebMvcConfigurer` (Story 14). 없거나 틀리면 `ResponseStatusException(401, "Invalid or missing API key")`. 키(`app.api-key`, 환경 변수 `API_KEY`)가 비어 있으면 서버 시작 실패(`API_KEY is not set`) |
 | `HelloController` | `GET /hello` 학습용 엔드포인트 (상품 API와 무관) |
 
 - 의존성은 생성자 주입으로 받는다. 직접 `new`로 Service/Repository를 만들지 않는다.
@@ -52,11 +53,16 @@
 |---|---|---|---|
 | GET | `/products` | 200 | - |
 | GET | `/products/{id}` | 200 | 404 |
-| POST | `/products` | 201 | 400 |
-| PUT | `/products/{id}` | 200 | 400, 404 |
-| DELETE | `/products/{id}` | 204 | 404 |
-| POST | `/products/{id}/generate-description` | 200 | 404, 429, 502, 503, 504 |
-| PUT | `/products/{id}/description` | 200 | 400, 404 |
+| POST | `/products` | 201 | 400, 401 |
+| PUT | `/products/{id}` | 200 | 400, 401, 404 |
+| DELETE | `/products/{id}` | 204 | 401, 404 |
+| POST | `/products/{id}/generate-description` | 200 | 401, 404, 429, 502, 503, 504 |
+| PUT | `/products/{id}/description` | 200 | 400, 401, 404 |
+
+API 키 (Story 14):
+- POST·PUT·DELETE(= AI 호출 포함)는 `X-API-Key` 헤더가 서버의 `API_KEY`와 같아야 한다. 아니면 401 `Invalid or missing API key`. GET과 `/hello`는 키 없이 열려 있다
+- 키 검사가 컨트롤러보다 먼저라서 없는 상품도 키가 없으면 404가 아니라 401이다. 401이면 DB·AI에 닿지 않는다
+- 키 값은 코드·로그·응답·문서에 넣지 않는다. 비교는 `MessageDigest.isEqual`(상수 시간)
 
 상품 응답 (`ProductResponse`): `{"id": 1, "name": "...", "price": 1000, "description": null}`. 필드 순서는 id, name, price, description
 
@@ -105,6 +111,7 @@
 - `src/main/resources/application.properties`: MySQL `localhost:3306/product_api`, 계정은 환경 변수 `DB_USERNAME`, `DB_PASSWORD`, `ddl-auto=validate`, `spring.jpa.open-in-view=false`(켜면 AI 대기 중 DB 연결을 점유한다. 테스트 설정도 같은 값)
 - 프로필별 설정 파일은 없다
 - `src/test/resources/application.properties`: 테스트는 H2 메모리 DB(`MODE=MySQL`), `ddl-auto=validate`, 테이블은 Flyway가 만든다. 이 파일을 삭제하거나 MySQL로 바꾸지 않는다. 삭제되면 테스트가 실제 MySQL에 연결되어 `deleteAll()`로 실제 데이터를 지울 수 있다
+- API 키 (Story 14): `app.api-key=${API_KEY:}`. 비어 있으면 서버가 시작되지 않는다. 테스트 설정은 더미 `app.api-key=test-app-key`이고, 통합 테스트는 `TestApiKey.defaultRequest()`로 모든 요청에 헤더를 붙인다 (`ApiKeyProtectionIntegrationTest`만 헤더 없이 검증). `spring-boot:run`·확인용 서버·Compose·`scripts/collect-descriptions.ps1`에는 `API_KEY` 환경 변수가 필요하다. AI는 키 값을 만들어 설정하거나 출력하지 않는다
 - AI 설정 (`application.properties`): `ai.client=${AI_CLIENT:stub}`, `ai.gemini.*`(base-url, model, connect-timeout, read-timeout), `ai.gemini.api-key=${GEMINI_API_KEY:}`
   - 테스트 설정은 호출 제한을 1000으로 둔다 (카운터를 테스트끼리 공유). 제한 테스트만 낮춰서 실행
   - 기본값은 Stub. Gemini 모드인데 키가 비어 있으면 서버 시작 시 `GEMINI_API_KEY is not set`으로 실패한다
@@ -136,6 +143,7 @@ DB 스키마 (Flyway, Story 10):
 - 출력의 stack trace는 오류 처리 테스트가 의도적으로 남기는 로그다. 성공·실패 판단은 위 XML 합산으로만 한다
 - 확인용 서버를 띄울 때는 사용자의 서버와 겹치지 않도록 다른 포트를 쓰고, 확인 후 반드시 종료한다: `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--server.port=18080"`
 - 실제 MySQL을 건드리지 않는 확인용 서버(H2 + Stub): `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.useTestClasspath=true" "-Dspring-boot.run.arguments=--server.port=18080 --spring.datasource.url=jdbc:h2:mem:verify;MODE=MySQL;DB_CLOSE_DELAY=-1 --spring.datasource.username=sa --spring.datasource.password= --ai.client=stub"`. Docker Desktop이 꺼져 있을 때도 쓴다
+  - 이 서버는 `app.api-key`를 못 읽어 `API_KEY is not set`으로 시작에 실패한다. arguments에 `--app.api-key=<임시 더미 값>`을 추가하고, 요청 헤더 `X-API-Key`에 같은 값을 쓴다 (Story 14에서 확인)
   - 이 서버는 테스트 설정(호출 제한 1000)을 읽는다. 429를 확인하려면 arguments에 `--ai.rate-limit.max-requests-per-minute=10`을 추가한다
 - 확인용 서버 종료: `Get-NetTCPConnection -LocalPort 18080 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }`
 
@@ -167,6 +175,8 @@ CI (GitHub Actions):
 | `GeminiDescriptionIntegrationTest` | `@SpringBootTest` + H2 + `ai.client=gemini` + `FakeGeminiServer`. 전체 흐름과 오류별 상태 코드 |
 | `DescriptionReviewFlowIntegrationTest` | `@SpringBootTest` + H2. 등록 → 초안 생성(저장 안 됨) → 설명 저장 → 조회, 수정 시 설명 유지, 1000/1001자. Repository로 DB 확인 |
 | `FlywayMigrationTest` | `@SpringBootTest` + H2. V1·V2 적용 여부, `description` 컬럼 길이와 NULL 허용 |
+| `ApiKeyProtectionIntegrationTest` | `@SpringBootTest` + H2, 기본 헤더 없는 MockMvc. 키 없음/틀림(앞부분 일치, 길이 다름, 대소문자, 빈 값) 401과 DB 불변, 올바른 키 201, GET 개방, 없는 상품도 키 없으면 401 |
+| `ApiKeyStartupTest` | `ApplicationContextRunner`. `API_KEY`가 없거나 공백이면 시작 실패 |
 | `DescriptionQualityCheckerTest` | 채점기 규칙별 정상·위반·경계값 (3/4문장, 이름 뺀 300/301자, 내용 한글 19/20자, 가격 표기, 존댓말) |
 | `DescriptionQualityEvaluationTest` | `eval/prompt-v*.json` 기록 채점. 이전 버전은 점수만 출력, 현재 버전(v4)은 실패 1건 이하 |
 
