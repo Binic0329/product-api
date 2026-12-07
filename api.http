@@ -1,4 +1,7 @@
 @baseUrl = http://localhost:8080
+# 쓰기 요청(POST·PUT·DELETE)과 AI 호출에 필요한 키. 프로젝트 루트의 .env(Git 제외)에 적은 API_KEY를 읽는다 (VS Code REST Client 문법)
+# 서버를 띄울 때 쓴 API_KEY와 같은 값이어야 한다. 키 값을 이 파일에 직접 적지 않는다
+@apiKey = {{$dotenv API_KEY}}
 
 # 서버 실행: .\mvnw.cmd spring-boot:run (로컬 MySQL) 또는 docker compose up --build -d (컨테이너 MySQL). 둘 다 8080이라 하나만 켠다
 # id는 DB가 자동으로 정하므로 요청 본문에 id를 넣지 않는다.
@@ -15,6 +18,7 @@ GET {{baseUrl}}/products
 ### [정상 1] 상품 등록 (201 Created, 응답에 DB가 정한 id 포함)
 # @name createdProduct
 POST {{baseUrl}}/products
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -27,6 +31,7 @@ GET {{baseUrl}}/products/{{createdProduct.response.body.$.id}}
 
 ### [정상 3] 방금 등록한 상품 수정 (200, id는 그대로)
 PUT {{baseUrl}}/products/{{createdProduct.response.body.$.id}}
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -39,6 +44,7 @@ GET {{baseUrl}}/products/{{createdProduct.response.body.$.id}}
 
 ### [정상 5] 가격 0원 등록 (201, 0은 허용)
 POST {{baseUrl}}/products
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -52,6 +58,7 @@ Content-Type: application/json
 ### [삭제 1] 삭제용 상품 등록 (201)
 # @name tempProduct
 POST {{baseUrl}}/products
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -61,6 +68,7 @@ Content-Type: application/json
 
 ### [삭제 2] 방금 만든 상품 삭제 (204)
 DELETE {{baseUrl}}/products/{{tempProduct.response.body.$.id}}
+X-API-Key: {{apiKey}}
 
 ### [삭제 3] 삭제 후 조회 (404, Product not found)
 GET {{baseUrl}}/products/{{tempProduct.response.body.$.id}}
@@ -76,6 +84,7 @@ GET {{baseUrl}}/products/{{tempProduct.response.body.$.id}}
 
 ### [설명 1] 방금 등록한 상품의 설명 생성 (200) - [정상 1] 먼저 실행
 POST {{baseUrl}}/products/{{createdProduct.response.body.$.id}}/generate-description
+X-API-Key: {{apiKey}}
 
 ### [설명 2] 설명 생성 후에도 상품 정보는 그대로인지 확인 (200)
 GET {{baseUrl}}/products/{{createdProduct.response.body.$.id}}
@@ -83,6 +92,7 @@ GET {{baseUrl}}/products/{{createdProduct.response.body.$.id}}
 ### [설명 3] 없는 사양을 지어내지 않는지 확인용 상품 등록 (201)
 # @name mouseProduct
 POST {{baseUrl}}/products
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -93,12 +103,14 @@ Content-Type: application/json
 ### [설명 4] Wireless Mouse 설명 생성 (200)
 # Gemini 모드에서 2.4GHz, DPI, 인체공학 같은 제공되지 않은 사양이 없는지 눈으로 확인한다
 POST {{baseUrl}}/products/{{mouseProduct.response.body.$.id}}/generate-description
+X-API-Key: {{apiKey}}
 
 ### [설명 5] Wireless Mouse 상품에는 아직 설명이 없다 (200, description: null)
 GET {{baseUrl}}/products/{{mouseProduct.response.body.$.id}}
 
 ### [설명 6] 호출 제한 확인 (Stub 모드에서) - 같은 분(시계 기준)에 [설명 1]·[설명 4] 등을 합쳐 10번을 넘으면 429, AI request limit exceeded
 POST {{baseUrl}}/products/{{mouseProduct.response.body.$.id}}/generate-description
+X-API-Key: {{apiKey}}
 
 
 ### ===== 설명 검토 후 저장 (Story 10) =====
@@ -106,6 +118,7 @@ POST {{baseUrl}}/products/{{mouseProduct.response.body.$.id}}/generate-descripti
 
 ### [저장 1] 검토한 설명 저장 (200, 응답에 description 포함) - [설명 3] 먼저 실행
 PUT {{baseUrl}}/products/{{mouseProduct.response.body.$.id}}/description
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -117,6 +130,7 @@ GET {{baseUrl}}/products/{{mouseProduct.response.body.$.id}}
 
 ### [저장 3] 이름·가격을 수정해도 설명은 유지 (200, description 그대로)
 PUT {{baseUrl}}/products/{{mouseProduct.response.body.$.id}}
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -126,6 +140,7 @@ Content-Type: application/json
 
 ### [저장 4] 빈 설명은 저장 불가 (400, description must not be blank)
 PUT {{baseUrl}}/products/{{mouseProduct.response.body.$.id}}/description
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -134,6 +149,7 @@ Content-Type: application/json
 
 ### [저장 5] 없는 상품에 설명 저장 (404, Product not found)
 PUT {{baseUrl}}/products/999999/description
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -145,6 +161,7 @@ Content-Type: application/json
 
 ### [400-1] POST 본문에 id 포함 (id must not be provided)
 POST {{baseUrl}}/products
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -155,6 +172,7 @@ Content-Type: application/json
 
 ### [400-2] name이 공백만 (name must not be blank)
 POST {{baseUrl}}/products
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -164,6 +182,7 @@ Content-Type: application/json
 
 ### [400-3] price가 음수 (price must be greater than or equal to 0)
 POST {{baseUrl}}/products
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -173,6 +192,7 @@ Content-Type: application/json
 
 ### [400-4] price 누락 (price must not be null)
 POST {{baseUrl}}/products
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -181,6 +201,7 @@ Content-Type: application/json
 
 ### [400-5] 여러 필드 오류 (메시지가 ", "로 합쳐짐)
 POST {{baseUrl}}/products
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -191,6 +212,7 @@ Content-Type: application/json
 
 ### [400-6] 깨진 JSON (Malformed JSON request or missing required field)
 POST {{baseUrl}}/products
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -199,6 +221,7 @@ Content-Type: application/json
 
 ### [400-7] PUT 본문에 id 포함 (id must not be provided) - [정상 1] 먼저 실행
 PUT {{baseUrl}}/products/{{createdProduct.response.body.$.id}}
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -209,6 +232,7 @@ Content-Type: application/json
 
 ### [400-8] PUT name 빈 문자열 (name must not be blank) - [정상 1] 먼저 실행
 PUT {{baseUrl}}/products/{{createdProduct.response.body.$.id}}
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -221,6 +245,7 @@ GET {{baseUrl}}/products/abc
 
 ### [400-10] name 256자 - DB 컬럼(255자)보다 김 (name must be at most 255 characters)
 POST {{baseUrl}}/products
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -237,6 +262,7 @@ GET {{baseUrl}}/products/999999
 
 ### [404-2] 없는 상품 수정
 PUT {{baseUrl}}/products/999999
+X-API-Key: {{apiKey}}
 Content-Type: application/json
 
 {
@@ -246,6 +272,40 @@ Content-Type: application/json
 
 ### [404-3] 없는 상품 삭제
 DELETE {{baseUrl}}/products/999999
+X-API-Key: {{apiKey}}
 
 ### [404-4] 없는 상품 설명 생성 (AI를 호출하지 않고 404)
 POST {{baseUrl}}/products/999999/generate-description
+X-API-Key: {{apiKey}}
+
+
+### ===== 401 Unauthorized (Story 14: 키 없이는 쓰기와 AI 호출이 막힌다) =====
+### 아래 요청들은 X-API-Key 헤더가 없거나 틀려서 모두 거부된다. DB는 바뀌지 않는다
+
+### [401-1] 키 없이 상품 등록 (401, Invalid or missing API key)
+POST {{baseUrl}}/products
+Content-Type: application/json
+
+{
+  "name": "No Key",
+  "price": 1000
+}
+
+### [401-2] 틀린 키로 상품 등록 (401, Invalid or missing API key)
+POST {{baseUrl}}/products
+X-API-Key: wrong-key
+Content-Type: application/json
+
+{
+  "name": "Wrong Key",
+  "price": 1000
+}
+
+### [401-3] 키 없이 삭제 (401) - 없는 상품이어도 404가 아니라 401
+DELETE {{baseUrl}}/products/999999
+
+### [401-4] 키 없이 AI 설명 생성 (401, AI를 호출하지 않음)
+POST {{baseUrl}}/products/999999/generate-description
+
+### [401-5] 키 없이 조회는 가능 (200)
+GET {{baseUrl}}/products

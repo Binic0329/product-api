@@ -27,7 +27,7 @@ class ProductDescriptionIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).defaultRequest(TestApiKey.defaultRequest()).build();
         productRepository.deleteAll();   // 테스트용 H2 DB만 비운다
     }
 
