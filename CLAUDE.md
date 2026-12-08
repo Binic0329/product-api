@@ -44,6 +44,7 @@
 | `ProductDescriptionResponse` | 설명 생성 응답 record `{productId, description}`. DB에 저장하지 않는다 |
 | `ApiKeyInterceptor` | 쓰기(GET·HEAD·OPTIONS 외 모든 메서드)와 AI 호출에 `X-API-Key` 헤더를 요구하는 인터셉터 + `WebMvcConfigurer` (Story 14). 없거나 틀리면 `ResponseStatusException(401, "Invalid or missing API key")`. 키(`app.api-key`, 환경 변수 `API_KEY`)가 비어 있으면 서버 시작 실패(`API_KEY is not set`) |
 | `HelloController` | `GET /hello` 학습용 엔드포인트 (상품 API와 무관) |
+| `static/index.html` | 테스터용 읽기 전용 화면 (Story 15). JavaScript로 기존 `GET /products`를 호출해 카드로 표시. API를 쓰는 화면이라 Thymeleaf·화면용 컨트롤러를 두지 않는다. AI 설명이 섞이므로 `textContent`만 쓰고 `innerHTML` 금지. 키·쓰기 요청을 넣지 않는다 |
 
 - 의존성은 생성자 주입으로 받는다. 직접 `new`로 Service/Repository를 만들지 않는다.
 - Controller에는 `Product` Entity가 아닌 `ProductRequest`/`ProductDescriptionRequest`를 요청 본문으로 받고, 응답은 `ProductResponse`로 돌려준다.
@@ -60,6 +61,7 @@
 | POST | `/products/{id}/generate-description` | 200 | 401, 404, 429, 502, 503, 504 |
 | PUT | `/products/{id}/description` | 200 | 400, 401, 404 |
 | GET | `/actuator/health` | 200 `{"status":"UP"}` | 503 (DB 등 DOWN) |
+| GET | `/` (`static/index.html`) | 200 | - |
 
 API 키 (Story 14):
 - POST·PUT·DELETE(= AI 호출 포함)는 `X-API-Key` 헤더가 서버의 `API_KEY`와 같아야 한다. 아니면 401 `Invalid or missing API key`. GET, `/hello`, `/actuator/health`는 키 없이 열려 있다
@@ -182,6 +184,7 @@ CI (GitHub Actions):
 | `ApiKeyProtectionIntegrationTest` | `@SpringBootTest` + H2, 기본 헤더 없는 MockMvc. 키 없음/틀림(앞부분 일치, 길이 다름, 대소문자, 빈 값) 401과 DB 불변, 올바른 키 201, GET 개방, 없는 상품도 키 없으면 401 |
 | `ApiKeyStartupTest` | `ApplicationContextRunner`. `API_KEY`가 없거나 공백이면 시작 실패 |
 | `HealthCheckIntegrationTest` | `@SpringBootTest` + H2, 헤더 없는 MockMvc. health 200·상세 비노출, `/actuator`·env·beans 등 404 |
+| `WebViewIntegrationTest` | `@SpringBootTest` + H2, 헤더 없는 MockMvc. `/` → index.html, `fetch('/products')` 사용, `innerHTML`·`X-API-Key`·쓰기 요청 없음 |
 | `DescriptionQualityCheckerTest` | 채점기 규칙별 정상·위반·경계값 (3/4문장, 이름 뺀 300/301자, 내용 한글 19/20자, 가격 표기, 존댓말) |
 | `DescriptionQualityEvaluationTest` | `eval/prompt-v*.json` 기록 채점. 이전 버전은 점수만 출력, 현재 버전(v4)은 실패 1건 이하 |
 
