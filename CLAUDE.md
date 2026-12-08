@@ -14,6 +14,7 @@
 - spring-boot-starter-webmvc, spring-boot-starter-validation, spring-boot-starter-data-jpa (Hibernate)
 - MySQL 8.4 (mysql-connector-j, runtime)
 - Flyway (spring-boot-starter-flyway, flyway-mysql)
+- spring-boot-starter-actuator: `/actuator/health`만 공개 (Story 15)
 - 테스트: spring-boot-starter-webmvc-test (JUnit, Mockito, MockMvc), H2 (test 전용)
 - 실행 환경(선택): Docker, Docker Compose (`eclipse-temurin:21`, `mysql:8.4`)
 - JSON은 Jackson 3: `JsonMapper`, `TypeReference`는 `tools.jackson.*`, 어노테이션(`@JsonInclude` 등)은 `com.fasterxml.jackson.annotation`
@@ -58,9 +59,10 @@
 | DELETE | `/products/{id}` | 204 | 401, 404 |
 | POST | `/products/{id}/generate-description` | 200 | 401, 404, 429, 502, 503, 504 |
 | PUT | `/products/{id}/description` | 200 | 400, 401, 404 |
+| GET | `/actuator/health` | 200 `{"status":"UP"}` | 503 (DB 등 DOWN) |
 
 API 키 (Story 14):
-- POST·PUT·DELETE(= AI 호출 포함)는 `X-API-Key` 헤더가 서버의 `API_KEY`와 같아야 한다. 아니면 401 `Invalid or missing API key`. GET과 `/hello`는 키 없이 열려 있다
+- POST·PUT·DELETE(= AI 호출 포함)는 `X-API-Key` 헤더가 서버의 `API_KEY`와 같아야 한다. 아니면 401 `Invalid or missing API key`. GET, `/hello`, `/actuator/health`는 키 없이 열려 있다
 - 키 검사가 컨트롤러보다 먼저라서 없는 상품도 키가 없으면 404가 아니라 401이다. 401이면 DB·AI에 닿지 않는다
 - 키 값은 코드·로그·응답·문서에 넣지 않는다. 비교는 `MessageDigest.isEqual`(상수 시간)
 
@@ -110,6 +112,8 @@ API 키 (Story 14):
 
 - `src/main/resources/application.properties`: MySQL `localhost:3306/product_api`, 계정은 환경 변수 `DB_USERNAME`, `DB_PASSWORD`, `ddl-auto=validate`, `spring.jpa.open-in-view=false`(켜면 AI 대기 중 DB 연결을 점유한다. 테스트 설정도 같은 값)
 - 프로필별 설정 파일은 없다
+- 포트: `server.port=${PORT:8080}` (배포 플랫폼이 `PORT`를 넣음)
+- Actuator (Story 15): `exposure.include=health`, `show-details=never`, `discovery.enabled=false`. health 외 엔드포인트(env, beans 등)를 열지 않는다. 테스트 설정에도 같은 값을 둔다
 - `src/test/resources/application.properties`: 테스트는 H2 메모리 DB(`MODE=MySQL`), `ddl-auto=validate`, 테이블은 Flyway가 만든다. 이 파일을 삭제하거나 MySQL로 바꾸지 않는다. 삭제되면 테스트가 실제 MySQL에 연결되어 `deleteAll()`로 실제 데이터를 지울 수 있다
 - API 키 (Story 14): `app.api-key=${API_KEY:}`. 비어 있으면 서버가 시작되지 않는다. 테스트 설정은 더미 `app.api-key=test-app-key`이고, 통합 테스트는 `TestApiKey.defaultRequest()`로 모든 요청에 헤더를 붙인다 (`ApiKeyProtectionIntegrationTest`만 헤더 없이 검증). `spring-boot:run`·확인용 서버·Compose·`scripts/collect-descriptions.ps1`에는 `API_KEY` 환경 변수가 필요하다. AI는 키 값을 만들어 설정하거나 출력하지 않는다
 - AI 설정 (`application.properties`): `ai.client=${AI_CLIENT:stub}`, `ai.gemini.*`(base-url, model, connect-timeout, read-timeout), `ai.gemini.api-key=${GEMINI_API_KEY:}`
@@ -177,6 +181,7 @@ CI (GitHub Actions):
 | `FlywayMigrationTest` | `@SpringBootTest` + H2. V1·V2 적용 여부, `description` 컬럼 길이와 NULL 허용 |
 | `ApiKeyProtectionIntegrationTest` | `@SpringBootTest` + H2, 기본 헤더 없는 MockMvc. 키 없음/틀림(앞부분 일치, 길이 다름, 대소문자, 빈 값) 401과 DB 불변, 올바른 키 201, GET 개방, 없는 상품도 키 없으면 401 |
 | `ApiKeyStartupTest` | `ApplicationContextRunner`. `API_KEY`가 없거나 공백이면 시작 실패 |
+| `HealthCheckIntegrationTest` | `@SpringBootTest` + H2, 헤더 없는 MockMvc. health 200·상세 비노출, `/actuator`·env·beans 등 404 |
 | `DescriptionQualityCheckerTest` | 채점기 규칙별 정상·위반·경계값 (3/4문장, 이름 뺀 300/301자, 내용 한글 19/20자, 가격 표기, 존댓말) |
 | `DescriptionQualityEvaluationTest` | `eval/prompt-v*.json` 기록 채점. 이전 버전은 점수만 출력, 현재 버전(v4)은 실패 1건 이하 |
 
