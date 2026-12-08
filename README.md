@@ -39,7 +39,7 @@ AI가 구현 중 문제를 발견하면 **임의로 수정하지 않고 먼저 �
 
 AI가 "완료"라고 보고해도 아래 단계로 직접 확인했습니다.
 
-1. 자동화 테스트 실행 (현재 177개)
+1. 자동화 테스트 실행 (현재 179개)
 2. 실제 서버를 띄워 API 요청으로 상태 코드 확인
 3. MySQL에 직접 접속해 `SELECT`로 저장 결과 확인
 4. 서버 재시작 후에도 데이터가 유지되는지 확인
@@ -68,6 +68,7 @@ AI는 값이 아닌 **설정 여부만** 확인하도록 했습니다.
 | CI | GitHub Actions (PR·push 시 전체 테스트 자동 실행) |
 | Container | Docker, Docker Compose (앱 + MySQL) |
 | AI API | Google Gemini API (`gemini-3.5-flash-lite`, `generateContent` REST, Spring `RestClient`) |
+| Monitoring | Spring Boot Actuator (`/actuator/health`만 공개) |
 | AI Tool | Claude Code |
 
 ## API
@@ -81,8 +82,9 @@ AI는 값이 아닌 **설정 여부만** 확인하도록 했습니다.
 | DELETE | `/products/{id}` | 상품 삭제 | 204 | 401, 404 |
 | POST | `/products/{id}/generate-description` | AI 상품 설명 초안 생성 (저장 안 함) | 200 | 401, 404, 429, 502, 503, 504 |
 | PUT | `/products/{id}/description` | 검토한 상품 설명 저장 | 200 | 400, 401, 404 |
+| GET | `/actuator/health` | 서버·DB 상태 확인 (배포 플랫폼용) | 200 `{"status":"UP"}` | 503 `{"status":"DOWN"}` |
 
-**API 키 (Story 14)**: 쓰기 요청(POST·PUT·DELETE)과 AI 호출에는 `X-API-Key` 헤더가 필요합니다. 값은 서버의 환경 변수 `API_KEY`와 같아야 하며, 없거나 틀리면 401 `Invalid or missing API key`입니다. 조회(GET)와 `/hello`는 키 없이 쓸 수 있습니다. 키 검사가 먼저라서 없는 상품이어도 키가 없으면 404가 아니라 401입니다.
+**API 키 (Story 14)**: 쓰기 요청(POST·PUT·DELETE)과 AI 호출에는 `X-API-Key` 헤더가 필요합니다. 값은 서버의 환경 변수 `API_KEY`와 같아야 하며, 없거나 틀리면 401 `Invalid or missing API key`입니다. 조회(GET), `/hello`, `/actuator/health`는 키 없이 쓸 수 있습니다. 키 검사가 먼저라서 없는 상품이어도 키가 없으면 404가 아니라 401입니다.
 
 **AI 설명 검토·저장 흐름 (Story 10)**
 
@@ -257,6 +259,7 @@ DB 계정 정보는 소스 코드에 저장하지 않고 환경 변수로 전달
 | `DB_USERNAME` | MySQL 사용자 (예: `product_user`) |
 | `DB_PASSWORD` | MySQL 비밀번호 |
 | `API_KEY` | 쓰기 요청과 AI 호출에 요구하는 키 (요청의 `X-API-Key` 헤더와 같아야 함). 비어 있으면 서버가 시작되지 않습니다 (`API_KEY is not set`) |
+| `PORT` | (선택) 서버 포트. 없으면 8080. 배포 플랫폼이 자동으로 넣어 줍니다 |
 
 ```powershell
 # Windows (PowerShell) - 현재 터미널 창에서만 유효
@@ -381,6 +384,7 @@ Java·MySQL 설치 없이 Docker만으로 앱과 MySQL을 함께 띄웁니다. D
 | `FlywayMigrationTest` | Spring Boot + H2 | V1·V2 적용, `description` 컬럼(VARCHAR(1000), NULL 허용) |
 | `ApiKeyProtectionIntegrationTest` | Spring Boot + H2 | 키 없음·틀린 키(앞부분만 일치, 길이 다름, 대소문자, 빈 값)면 401이고 DB가 바뀌지 않음, 올바른 키면 통과, 키가 없어도 GET은 200, 없는 상품도 키가 없으면 401 |
 | `ApiKeyStartupTest` | Spring 컨텍스트 | `API_KEY`가 없거나 공백이면 시작 실패 |
+| `HealthCheckIntegrationTest` | Spring Boot + H2 | 키 없이 `/actuator/health` 200, 상세 정보 비노출, `/actuator`·env·beans 등 다른 엔드포인트 404 |
 | `DescriptionQualityCheckerTest` | 단위 테스트 | AI 설명 채점기의 규칙별 정상·위반·경계값 (3/4문장, 300/301자, 내용 19/20자 등) |
 | `DescriptionQualityEvaluationTest` | 기록 파일 채점 | 실제 Gemini 응답 기록(v1~v4)을 채점, 현재 프롬프트(v4)는 실패 1건 이하 |
 
