@@ -39,7 +39,7 @@ AI가 구현 중 문제를 발견하면 **임의로 수정하지 않고 먼저 �
 
 AI가 "완료"라고 보고해도 아래 단계로 직접 확인했습니다.
 
-1. 자동화 테스트 실행 (현재 181개)
+1. 자동화 테스트 실행 (현재 182개)
 2. 실제 서버를 띄워 API 요청으로 상태 코드 확인
 3. MySQL에 직접 접속해 `SELECT`로 저장 결과 확인
 4. 서버 재시작 후에도 데이터가 유지되는지 확인
@@ -389,7 +389,7 @@ Java·MySQL 설치 없이 Docker만으로 앱과 MySQL을 함께 띄웁니다. D
 | `ApiKeyProtectionIntegrationTest` | Spring Boot + H2 | 키 없음·틀린 키(앞부분만 일치, 길이 다름, 대소문자, 빈 값)면 401이고 DB가 바뀌지 않음, 올바른 키면 통과, 키가 없어도 GET은 200, 없는 상품도 키가 없으면 401 |
 | `ApiKeyStartupTest` | Spring 컨텍스트 | `API_KEY`가 없거나 공백이면 시작 실패 |
 | `HealthCheckIntegrationTest` | Spring Boot + H2 | 키 없이 `/actuator/health` 200, 상세 정보 비노출, `/actuator`·env·beans 등 다른 엔드포인트 404 |
-| `WebViewIntegrationTest` | Spring Boot + H2 | 키 없이 `/` 화면 200, `GET /products` 사용, `innerHTML`·키·쓰기 요청 없음 (화면 동작은 브라우저로 확인) |
+| `WebViewIntegrationTest` | Spring Boot + H2 | 키 없이 `/` 화면 200, `GET /products` 사용, `innerHTML`·키·쓰기 요청 없음, 한글 단어 단위 줄바꿈(`word-break: keep-all`) (화면 동작은 브라우저로 확인) |
 | `DescriptionQualityCheckerTest` | 단위 테스트 | AI 설명 채점기의 규칙별 정상·위반·경계값 (3/4문장, 300/301자, 내용 19/20자 등) |
 | `DescriptionQualityEvaluationTest` | 기록 파일 채점 | 실제 Gemini 응답 기록(v1~v4)을 채점, 현재 프롬프트(v4)는 실패 1건 이하 |
 
