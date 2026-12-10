@@ -50,4 +50,11 @@ class WebViewIntegrationTest {
             .andExpect(content().string(not(containsString("X-API-Key"))))
             .andExpect(content().string(not(containsString("method:"))));
     }
+
+    @Test
+    void koreanTextWrapsAtWordBoundaries() throws Exception {
+        // 테스터 피드백: 휴대폰에서 "움직 / 이며"처럼 단어 중간에서 줄이 바뀌어 읽기 불편했다
+        mockMvc.perform(get("/index.html"))
+            .andExpect(content().string(containsString("word-break: keep-all")));
+    }
 }

@@ -184,7 +184,7 @@ CI (GitHub Actions):
 | `ApiKeyProtectionIntegrationTest` | `@SpringBootTest` + H2, 기본 헤더 없는 MockMvc. 키 없음/틀림(앞부분 일치, 길이 다름, 대소문자, 빈 값) 401과 DB 불변, 올바른 키 201, GET 개방, 없는 상품도 키 없으면 401 |
 | `ApiKeyStartupTest` | `ApplicationContextRunner`. `API_KEY`가 없거나 공백이면 시작 실패 |
 | `HealthCheckIntegrationTest` | `@SpringBootTest` + H2, 헤더 없는 MockMvc. health 200·상세 비노출, `/actuator`·env·beans 등 404 |
-| `WebViewIntegrationTest` | `@SpringBootTest` + H2, 헤더 없는 MockMvc. `/` → index.html, `fetch('/products')` 사용, `innerHTML`·`X-API-Key`·쓰기 요청 없음 |
+| `WebViewIntegrationTest` | `@SpringBootTest` + H2, 헤더 없는 MockMvc. `/` → index.html, `fetch('/products')` 사용, `innerHTML`·`X-API-Key`·쓰기 요청 없음, `word-break: keep-all`(테스터 피드백: 단어 중간 줄바꿈) |
 | `DescriptionQualityCheckerTest` | 채점기 규칙별 정상·위반·경계값 (3/4문장, 이름 뺀 300/301자, 내용 한글 19/20자, 가격 표기, 존댓말) |
 | `DescriptionQualityEvaluationTest` | `eval/prompt-v*.json` 기록 채점. 이전 버전은 점수만 출력, 현재 버전(v4)은 실패 1건 이하 |
 
