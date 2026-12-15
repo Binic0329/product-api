@@ -21,29 +21,44 @@
 
 ## 구조
 
-모든 클래스는 `src/main/java/com/example/product_api` 한 패키지에 있다.
+`src/main/java/com/example/product_api` 아래를 기능별 패키지로 나눈다. 새 기능은 해당 기능 패키지에 두고, 여러 기능이 함께 쓰는 것만 `common`에 둔다.
+
+| 패키지 | 들어 있는 것 |
+|---|---|
+| (루트) | `ProductApiApplication` (`Clock` Bean) |
+| `product` | 상품 CRUD와 설명 저장: `Product`, `ProductRepository`, `ProductService`, `ProductController`, `ProductRequest`, `ProductResponse`, `ProductDescriptionRequest`, `ProductNotFoundException` |
+| `description` | AI 설명 초안 생성: `ProductDescriptionController`, `ProductDescriptionService`, `ProductDescriptionResponse` |
+| `ai` | 외부 AI 호출과 호출 제한: `AiDescriptionClient`, `StubAiDescriptionClient`, `GeminiAiDescriptionClient`, `AiRateLimiter`, `AiClientException`, `AiUnavailableException`, `AiTimeoutException` |
+| `common.error` | 오류 응답: `GlobalExceptionHandler`, `ApiErrorResponse`, `ErrorCode`, `BusinessException` |
+| `common.security` | `ApiKeyInterceptor` |
+
+테스트는 같은 패키지 구조를 따른다. 여러 패키지의 통합 테스트가 쓰는 `TestApiKey`는 테스트 루트 패키지에 있다.
+
+클래스별 역할:
 
 | 파일 | 역할 |
 |---|---|
 | `ProductController` | HTTP 요청·응답만 담당. `@Valid` 검증, 상태 코드 지정, Entity → `ProductResponse` 변환. 비즈니스 로직을 두지 않는다. 설명 저장 `PUT /products/{id}/description`도 여기 있다 |
-| `ProductService` | 비즈니스 로직과 트랜잭션(`@Transactional`). 없는 상품은 `ResponseStatusException(NOT_FOUND)`. `updateDescription`은 설명만 바꾼다 |
+| `ProductService` | 비즈니스 로직과 트랜잭션(`@Transactional`). 없는 상품은 `ProductNotFoundException`(→ 404). 값은 `Product.changeInfo`/`changeDescription`으로 바꾸고, `updateDescription`은 설명만 바꾼다 |
 | `ProductRepository` | `JpaRepository<Product, Long>`. DB 접근만 담당 |
-| `Product` | JPA Entity (`products` 테이블). id는 `@GeneratedValue(IDENTITY)`로 DB가 생성, `setId` 없음. `description`(최대 1000자, null 허용) |
+| `Product` | JPA Entity (`products` 테이블). id는 `@GeneratedValue(IDENTITY)`로 DB가 생성. setter 없이 `changeInfo(name, price)`(설명 유지), `changeDescription(description)`으로만 값을 바꾼다. `description`(최대 1000자, null 허용) |
 | `ProductRequest` | POST/PUT 요청 DTO. 검증 규칙은 여기에 둔다. description은 받지 않는다 |
 | `ProductResponse` | 상품 응답 record `{id, name, price, description}`. 상품 API는 Entity를 그대로 응답하지 않는다 |
 | `ProductDescriptionRequest` | 설명 저장 요청 DTO. `@NotBlank`, `@Size(max = 1000)` |
-| `GlobalExceptionHandler` | `@RestControllerAdvice`. 모든 오류를 `ApiErrorResponse` 형식으로 변환 |
+| `GlobalExceptionHandler` | `@RestControllerAdvice`. 모든 오류를 `ApiErrorResponse` 형식으로 변환. `BusinessException`은 `ErrorCode`의 상태 코드와 메시지로 응답 |
+| `ErrorCode` | 서비스·인터셉터가 쓰는 오류의 상태 코드와 응답 메시지 (401, 404, 429, 502, 503, 504). 메시지는 API 계약이다 |
+| `BusinessException` | 서비스 계층 예외. `ErrorCode`를 담고, 예외 메시지(detail)는 로그용이라 응답에 넣지 않는다. 서비스는 `ResponseStatusException`을 직접 던지지 않는다 |
+| `ProductNotFoundException` | `BusinessException(PRODUCT_NOT_FOUND)`. detail에 id를 남긴다 |
 | `ApiErrorResponse` | 오류 응답 record `{status, message}` |
 | `ProductDescriptionController` | `POST /products/{id}/generate-description`. `ProductController`와 분리해 CRUD 코드·테스트를 건드리지 않는다 |
-| `ProductDescriptionService` | 상품 조회(404 재사용) → 호출 제한(429) → AI 호출 → AI 예외를 502/503/504로 변환, 사용량 로그. 느린 AI 호출 중 DB 연결을 잡지 않도록 `@Transactional`을 붙이지 않고 `spring.jpa.open-in-view=false`를 유지한다 |
+| `ProductDescriptionService` | 상품 조회(404 재사용) → 호출 제한(429) → AI 호출 → AI 예외를 `BusinessException`(502/503/504)으로 변환, 사용량 로그. 느린 AI 호출 중 DB 연결을 잡지 않도록 `@Transactional`을 붙이지 않고 `spring.jpa.open-in-view=false`를 유지한다 |
 | `AiRateLimiter` | AI 호출을 서버 전체에서 1분 단위로 제한(고정 윈도우, `synchronized`). `Clock`은 `ProductApiApplication`의 Bean (Story 13) |
 | `AiDescriptionClient` | AI 호출 인터페이스. 구현체는 HTTP·SDK 예외를 `AiClientException`/`AiUnavailableException`/`AiTimeoutException`으로 바꿔 던진다 |
 | `StubAiDescriptionClient` | 실제 호출 없이 고정 문구를 돌려주는 구현체 (Story 8). `ai.client`가 없거나 `stub`일 때 등록 |
 | `GeminiAiDescriptionClient` | Gemini `generateContent` REST 호출 (Story 9). `ai.client=gemini`일 때만 등록. `RestClient` + JDK HttpClient 타임아웃, 키는 `x-goog-api-key` 헤더 |
 | `AiClientException`, `AiUnavailableException`, `AiTimeoutException` | AI 실패(→502), 요청 한도 초과 429(→503), AI 응답 지연(→504). 뒤의 둘은 `AiClientException`을 상속하므로 Service에서 먼저 잡는다 |
 | `ProductDescriptionResponse` | 설명 생성 응답 record `{productId, description}`. DB에 저장하지 않는다 |
-| `ApiKeyInterceptor` | 쓰기(GET·HEAD·OPTIONS 외 모든 메서드)와 AI 호출에 `X-API-Key` 헤더를 요구하는 인터셉터 + `WebMvcConfigurer` (Story 14). 없거나 틀리면 `ResponseStatusException(401, "Invalid or missing API key")`. 키(`app.api-key`, 환경 변수 `API_KEY`)가 비어 있으면 서버 시작 실패(`API_KEY is not set`) |
-| `HelloController` | `GET /hello` 학습용 엔드포인트 (상품 API와 무관) |
+| `ApiKeyInterceptor` | 쓰기(GET·HEAD·OPTIONS 외 모든 메서드)와 AI 호출에 `X-API-Key` 헤더를 요구하는 인터셉터 + `WebMvcConfigurer` (Story 14). 없거나 틀리면 `BusinessException(INVALID_API_KEY)` → 401 `Invalid or missing API key`. 키(`app.api-key`, 환경 변수 `API_KEY`)가 비어 있으면 서버 시작 실패(`API_KEY is not set`) |
 | `static/index.html` | 테스터용 읽기 전용 화면 (Story 15). JavaScript로 기존 `GET /products`를 호출해 카드로 표시. API를 쓰는 화면이라 Thymeleaf·화면용 컨트롤러를 두지 않는다. AI 설명이 섞이므로 `textContent`만 쓰고 `innerHTML` 금지. 키·쓰기 요청을 넣지 않는다 |
 
 - 의존성은 생성자 주입으로 받는다. 직접 `new`로 Service/Repository를 만들지 않는다.
@@ -64,7 +79,7 @@
 | GET | `/` (`static/index.html`) | 200 | - |
 
 API 키 (Story 14):
-- POST·PUT·DELETE(= AI 호출 포함)는 `X-API-Key` 헤더가 서버의 `API_KEY`와 같아야 한다. 아니면 401 `Invalid or missing API key`. GET, `/hello`, `/actuator/health`는 키 없이 열려 있다
+- POST·PUT·DELETE(= AI 호출 포함)는 `X-API-Key` 헤더가 서버의 `API_KEY`와 같아야 한다. 아니면 401 `Invalid or missing API key`. GET, `/actuator/health`는 키 없이 열려 있다
 - 키 검사가 컨트롤러보다 먼저라서 없는 상품도 키가 없으면 404가 아니라 401이다. 401이면 DB·AI에 닿지 않는다
 - 키 값은 코드·로그·응답·문서에 넣지 않는다. 비교는 `MessageDigest.isEqual`(상수 시간)
 
@@ -104,7 +119,8 @@ API 키 (Story 14):
 오류 응답 형식은 항상 `{"status": 400, "message": "..."}` 이다.
 - `@Valid` 실패: 필드 메시지를 정렬해 `", "`로 연결
 - JSON 파싱 실패: `Malformed JSON request or missing required field`
-- `ResponseStatusException`: 지정한 reason 사용 (예: `Product not found`)
+- `BusinessException`: `ErrorCode`의 메시지 사용 (예: `Product not found`)
+- 그 밖의 Spring 예외(405, 415 등)와 `ResponseStatusException`: 지정한 reason 또는 표준 문구
 - 예상하지 못한 예외: 500 `Internal server error`, 상세 원인은 서버 로그에만 남긴다
 - 응답에 stack trace, 예외 클래스명, 내부 메시지를 넣지 않는다
 
@@ -167,7 +183,8 @@ CI (GitHub Actions):
 |---|---|
 | `ProductServiceTest` | Mockito로 가짜 `ProductRepository` 주입, 비즈니스 규칙 검증 |
 | `ProductControllerTest` | MockMvc standaloneSetup + 가짜 `ProductService`. 상태 코드, 검증, 잘못된 요청이 Service에 닿지 않는지(`verifyNoInteractions`) |
-| `GlobalExceptionHandlerTest` | 오류 응답 형식, 500 시 내부 정보 비노출 (테스트 전용 `FailingController` 사용) |
+| `GlobalExceptionHandlerTest` | 오류 응답 형식, 모든 `ErrorCode`의 상태 코드·메시지, detail·500 시 내부 정보 비노출 (테스트 전용 `FailingController` 사용) |
+| `ProductTest` | `changeInfo`가 설명을 유지하는지, `changeDescription`이 이름·가격을 유지하는지 |
 | `ProductApiIntegrationTest` | `@SpringBootTest` + H2. Controller부터 DB까지 실제 저장·수정·삭제 확인 |
 | `ProductApiApplicationTests` | 컨텍스트 로딩 |
 | `StubAiDescriptionClientTest` | Stub 문구, `Locale.KOREA` 천 단위 쉼표, 0원·255자 경계값 |
