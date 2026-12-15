@@ -290,6 +290,8 @@ AI usage productId=1 outcome=success elapsedMs=842
 <details>
 <summary><b>프로젝트 구조</b></summary>
 
+패키지는 기능별로 먼저 나누고(`product`, `description`, `ai`, `common`), 각 기능 안에서 Controller → Service → Repository 계층을 둡니다. 설명 승인 흐름이나 검색 같은 기능을 추가할 때 관련 코드가 한 패키지에 모이고, 다른 기능의 코드를 건드리지 않게 하기 위해서입니다. 서비스는 HTTP 상태 코드 대신 `ErrorCode`를 담은 도메인 예외(`BusinessException`, `ProductNotFoundException`)를 던지고, `GlobalExceptionHandler`가 응답으로 바꿉니다.
+
 ```
 src/main/java/com/example/product_api
 ├── ProductApiApplication.java
