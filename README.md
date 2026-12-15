@@ -2,11 +2,72 @@
 
 [![CI](https://github.com/Binic0329/product-api/actions/workflows/ci.yml/badge.svg)](https://github.com/Binic0329/product-api/actions/workflows/ci.yml)
 
-상품을 등록·조회·수정·삭제하는 Spring Boot 기반 백엔드 REST API 프로젝트입니다.
-AI 설명 초안 생성은 DB를 바꾸지 않고, 확인·수정한 설명은 별도 요청으로 저장하도록 API를 분리했습니다.
-클라우드 배포 서비스(Railway)에 배포한 뒤 테스터 4명의 피드백을 받아 모바일 화면의 한글 줄바꿈 문제를 수정하고 재배포했습니다.
+상품 CRUD와 AI 상품 설명 초안 생성을 제공하는 Spring Boot REST API입니다.
+외부 AI를 서비스에 붙일 때 생기는 **실패 처리, 사람의 검토, 호출 보호**를 직접 설계하고 테스트로 증명하는 데 집중했습니다.
 
 > **배포: 2026-12-08 ~ 12-10 (종료) · 테스터 사용: 12-09 ~ 12-10** · 짧게 운영한 뒤 종료했습니다. 화면 캡처와 운영 기록은 아래에 남겨 두었습니다.
+
+## 숫자로 보는 프로젝트
+
+| 숫자 | 내용 |
+|---|---|
+| **3가지** | AI 장애를 상태 코드로 구분: 한도 초과 503, 응답 지연 504, 그 밖의 오류 502 |
+| **3 → 7** | 샘플 8개 중 프롬프트 규칙을 통과한 수 (v1 → v4). 모델 정확도가 아니라 정한 규칙을 지킨 개수 |
+| **4명** | 실제 테스터 피드백으로 모바일 한글 줄바꿈을 고치고 재배포 |
+| **182개** | 자동 테스트. PR·push마다 GitHub Actions에서 실행 |
+
+`Java 21` `Spring Boot 4.0.9` `Spring Data JPA` `MySQL 8.4` `Flyway` `Docker` `GitHub Actions` `Gemini API`
+
+## 핵심 설계 3가지
+
+1. **AI 초안 생성과 저장을 분리**: 초안 요청은 DB를 바꾸지 않고, 사람이 확인·수정한 설명만 별도 요청으로 저장합니다. ([ADR 0001](docs/adr/0001-separate-ai-draft-and-save.md))
+2. **외부 AI의 실패를 우리 API 계약으로 바꿈**: 연결 5초·응답 20초 타임아웃, 끝까지 생성되지 않은 응답은 버리고, 실패 종류별로 502·503·504를 돌려줍니다. 서버 전체 호출은 1분 10회로 제한합니다(429).
+3. **느린 AI 호출 동안 DB 연결을 잡지 않음**: 설명 생성 메서드에는 일부러 `@Transactional`을 붙이지 않고 `open-in-view=false`로 둬서, AI 응답을 기다리는 동안 커넥션을 쥐고 있지 않습니다.
+
+## 구조
+
+```mermaid
+flowchart LR
+    C[클라이언트] --> K[ApiKeyInterceptor<br/>쓰기·AI 호출만 키 검사]
+    K --> PC[ProductController] --> PS[ProductService] --> R[ProductRepository] --> DB[(MySQL)]
+    K --> DC[ProductDescriptionController] --> DS[ProductDescriptionService]
+    DS -->|상품 조회| PS
+    DS --> L[AiRateLimiter<br/>1분 10회]
+    DS --> AI{{AiDescriptionClient}}
+    AI --> S[Stub 기본값]
+    AI --> G[Gemini API]
+```
+
+## 빠른 실행
+
+Docker Compose로 앱과 MySQL을 함께 띄웁니다 (Docker Desktop 필요).
+
+1. `.env.example`을 `.env`로 복사하고 `DB_USERNAME`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `API_KEY`를 채웁니다 (`.env`는 Git 제외).
+2. 실행합니다.
+   ```powershell
+   docker compose up --build -d   # → http://localhost:8080
+   docker compose down            # 종료 (데이터는 볼륨에 남음)
+   ```
+3. 브라우저에서 `http://localhost:8080`(상품 목록 화면)을 열거나, [`api.http`](api.http)로 요청을 보냅니다.
+
+- `API_KEY`는 항상 필요합니다. 쓰기 요청과 AI 호출의 `X-API-Key` 헤더 값과 같아야 하고, 비어 있으면 서버가 시작되지 않습니다.
+- AI 설명은 기본값인 **Stub 모드**(고정 문구)로 동작해 `GEMINI_API_KEY`가 필요 없습니다. 실제 Gemini를 쓰려면 `.env`에 `AI_CLIENT=gemini`, `GEMINI_API_KEY`를 추가합니다.
+- Java로 직접 실행하는 방법은 아래 "실행 방법 상세"에 있습니다.
+
+## 개발 흐름 (Story 1~15)
+
+2026-10-26 첫 커밋(Story 1~6 포함)부터 2026-12-12까지, 기능을 Story 단위로 나눠 커밋 67개로 진행했습니다.
+
+| Story | 단계 |
+|---|---|
+| 1~7 | 기본 CRUD, 입력값 검증, 전역 예외 처리, 계층 분리, 메모리 저장에서 MySQL + JPA로 전환 |
+| 8~10 | AI 설명 생성(Stub → Gemini), AI 실패 처리, 검토 후 저장, Flyway 도입 |
+| 11 | Dockerfile, Docker Compose |
+| 12 | AI 설명 품질 측정과 프롬프트 개선 |
+| 13~14 | AI 호출 제한과 사용량 로그, API 키 보호 |
+| 15 | Railway 배포, 테스터 피드백 반영, 운영 종료 |
+
+Story별 상세 표는 아래 "상세 > 개발 과정"에, 학습 기록과 코드 리뷰는 [docs/reports](docs/reports)에 있습니다.
 
 ## 주요 설계·개선 사례
 
@@ -64,40 +125,6 @@ PUT  /products/{id}/description            확인·수정한 설명을 별도 �
 
 *배포 주소 일부는 가렸습니다.*
 
-## 기술 스택
-
-| 구분 | 기술 |
-|---|---|
-| Language | Java 21 |
-| Framework | Spring Boot 4.0.9 (Spring Web MVC, Validation) |
-| Database | MySQL 8.4 |
-| ORM | Spring Data JPA, Hibernate |
-| DB Migration | Flyway (`src/main/resources/db/migration`) |
-| Test | JUnit, Mockito, MockMvc, H2 (테스트 전용 메모리 DB) |
-| Build | Maven (Maven Wrapper 포함) |
-| CI | GitHub Actions (PR·push 시 전체 테스트 자동 실행) |
-| Container | Docker, Docker Compose (앱 + MySQL) |
-| Deploy | Railway (Dockerfile 빌드, 2026-12 단기 운영 후 종료) |
-| AI API | Google Gemini API (`gemini-3.5-flash-lite`, `generateContent` REST, Spring `RestClient`) |
-| Monitoring | Spring Boot Actuator (`/actuator/health`만 공개) |
-| AI Tool | Claude Code |
-
-## 빠른 실행
-
-Docker Compose로 앱과 MySQL을 함께 띄웁니다 (Docker Desktop 필요).
-
-1. `.env.example`을 `.env`로 복사하고 `DB_USERNAME`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `API_KEY`를 채웁니다 (`.env`는 Git 제외).
-2. 실행합니다.
-   ```powershell
-   docker compose up --build -d   # → http://localhost:8080
-   docker compose down            # 종료 (데이터는 볼륨에 남음)
-   ```
-3. 브라우저에서 `http://localhost:8080`(상품 목록 화면)을 열거나, [`api.http`](api.http)로 요청을 보냅니다.
-
-- `API_KEY`는 항상 필요합니다. 쓰기 요청과 AI 호출의 `X-API-Key` 헤더 값과 같아야 하고, 비어 있으면 서버가 시작되지 않습니다.
-- AI 설명은 기본값인 **Stub 모드**(고정 문구)로 동작해 `GEMINI_API_KEY`가 필요 없습니다. 실제 Gemini를 쓰려면 `.env`에 `AI_CLIENT=gemini`, `GEMINI_API_KEY`를 추가합니다.
-- Java로 직접 실행하는 방법은 아래 "실행 방법 상세"에 있습니다.
-
 ## AI 활용 개발 방식
 
 AI 코딩 에이전트(Claude Code)를 개발 전 과정에 활용했습니다. 코드는 AI에게 맡기되, **요구사항 정의와 설계 결정은 직접 내리고, 결과는 테스트와 실제 DB로 검증**했습니다.
@@ -118,6 +145,28 @@ AI가 선택지와 장단점을 제시하면 최종 결정은 직접 내렸습�
 | 테스터 접근 범위 (배포) | 쓰기까지 허용 / 조회만 공개 | - | **조회만 공개** — 키가 하나뿐이고 소유자 개념이 없어서. 쓰기 기능은 자동 테스트로 검증 |
 
 ## 상세
+
+<details>
+<summary><b>기술 스택</b></summary>
+
+| 구분 | 기술 |
+|---|---|
+| Language | Java 21 |
+| Framework | Spring Boot 4.0.9 (Spring Web MVC, Validation) |
+| Database | MySQL 8.4 |
+| ORM | Spring Data JPA, Hibernate |
+| DB Migration | Flyway (`src/main/resources/db/migration`) |
+| Test | JUnit, Mockito, MockMvc, H2 (테스트 전용 메모리 DB) |
+| Build | Maven (Maven Wrapper 포함) |
+| CI | GitHub Actions (PR·push 시 전체 테스트 자동 실행) |
+| Container | Docker, Docker Compose (앱 + MySQL) |
+| Deploy | Railway (Dockerfile 빌드, 2026-12 단기 운영 후 종료) |
+| AI API | Google Gemini API (`gemini-3.5-flash-lite`, `generateContent` REST, Spring `RestClient`) |
+| Monitoring | Spring Boot Actuator (`/actuator/health`만 공개) |
+| AI Tool | Claude Code |
+
+</details>
+
 
 <details>
 <summary><b>API 전체</b> — 엔드포인트, 요청 규칙, 오류 응답</summary>
