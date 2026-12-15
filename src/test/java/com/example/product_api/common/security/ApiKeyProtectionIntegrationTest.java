@@ -13,17 +13,20 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.example.product_api.TestApiKey;
+import com.example.product_api.TestcontainersConfiguration;
 import com.example.product_api.product.Product;
 import com.example.product_api.product.ProductRepository;
 
 // 쓰기 요청(POST·PUT·DELETE)과 AI 호출이 X-API-Key 없이는 막히고, 조회(GET)는 열려 있는지 검증한다 (Story 14)
 // 다른 통합 테스트와 달리 기본 헤더를 붙이지 않은 MockMvc를 쓴다
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 class ApiKeyProtectionIntegrationTest {
 
@@ -40,7 +43,7 @@ class ApiKeyProtectionIntegrationTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
-        productRepository.deleteAll();   // 테스트용 H2 DB만 비운다
+        productRepository.deleteAll();   // 테스트용 MySQL 컨테이너만 비운다
     }
 
     @Test

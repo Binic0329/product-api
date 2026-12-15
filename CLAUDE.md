@@ -15,7 +15,7 @@
 - MySQL 8.4 (mysql-connector-j, runtime)
 - Flyway (spring-boot-starter-flyway, flyway-mysql)
 - spring-boot-starter-actuator: `/actuator/health`만 공개 (Story 15)
-- 테스트: spring-boot-starter-webmvc-test (JUnit, Mockito, MockMvc), H2 (test 전용)
+- 테스트: spring-boot-starter-webmvc-test (JUnit, Mockito, MockMvc), Testcontainers MySQL (spring-boot-testcontainers, testcontainers-mysql, test 전용, Docker 필요)
 - 실행 환경(선택): Docker, Docker Compose (`eclipse-temurin:21`, `mysql:8.4`)
 - JSON은 Jackson 3: `JsonMapper`, `TypeReference`는 `tools.jackson.*`, 어노테이션(`@JsonInclude` 등)은 `com.fasterxml.jackson.annotation`
 
@@ -32,7 +32,7 @@
 | `common.error` | 오류 응답: `GlobalExceptionHandler`, `ApiErrorResponse`, `ErrorCode`, `BusinessException` |
 | `common.security` | `ApiKeyInterceptor` |
 
-테스트는 같은 패키지 구조를 따른다. 여러 패키지의 통합 테스트가 쓰는 `TestApiKey`는 테스트 루트 패키지에 있다.
+테스트는 같은 패키지 구조를 따른다. 여러 패키지의 통합 테스트가 쓰는 `TestApiKey`, `TestcontainersConfiguration`은 테스트 루트 패키지에 있다.
 
 클래스별 역할:
 
@@ -132,7 +132,8 @@ API 키 (Story 14):
 - 프로필별 설정 파일은 없다
 - 포트: `server.port=${PORT:8080}` (배포 플랫폼이 `PORT`를 넣음)
 - Actuator (Story 15): `exposure.include=health`, `show-details=never`, `discovery.enabled=false`. health 외 엔드포인트(env, beans 등)를 열지 않는다. 테스트 설정에도 같은 값을 둔다
-- `src/test/resources/application.properties`: 테스트는 H2 메모리 DB(`MODE=MySQL`), `ddl-auto=validate`, 테이블은 Flyway가 만든다. 이 파일을 삭제하거나 MySQL로 바꾸지 않는다. 삭제되면 테스트가 실제 MySQL에 연결되어 `deleteAll()`로 실제 데이터를 지울 수 있다
+- `src/test/resources/application.properties`: 테스트 DB는 `TestcontainersConfiguration`이 띄우는 MySQL 컨테이너(`mysql:8.4`, 실행 전체에서 1개)이고, 접속 정보는 `@ServiceConnection`이 넣는다. `ddl-auto=validate`, 테이블은 Flyway가 만든다. 이 파일을 삭제하거나 `spring.datasource.*`(특히 로컬 MySQL 주소)를 적지 않는다. 테스트가 실제 MySQL에 연결되면 `deleteAll()`로 실제 데이터를 지울 수 있다
+- `@SpringBootTest` 통합 테스트는 반드시 `@Import(TestcontainersConfiguration.class)`를 붙인다. Docker가 꺼져 있으면 `Could not find a valid Docker environment`로 실패할 뿐 로컬 MySQL에는 접속하지 않는다
 - API 키 (Story 14): `app.api-key=${API_KEY:}`. 비어 있으면 서버가 시작되지 않는다. 테스트 설정은 더미 `app.api-key=test-app-key`이고, 통합 테스트는 `TestApiKey.defaultRequest()`로 모든 요청에 헤더를 붙인다 (`ApiKeyProtectionIntegrationTest`만 헤더 없이 검증). `spring-boot:run`·확인용 서버·Compose·`scripts/collect-descriptions.ps1`에는 `API_KEY` 환경 변수가 필요하다. AI는 키 값을 만들어 설정하거나 출력하지 않는다
 - AI 설정 (`application.properties`): `ai.client=${AI_CLIENT:stub}`, `ai.gemini.*`(base-url, model, connect-timeout, read-timeout), `ai.gemini.api-key=${GEMINI_API_KEY:}`
   - 테스트 설정은 호출 제한을 1000으로 둔다 (카운터를 테스트끼리 공유). 제한 테스트만 낮춰서 실행
@@ -164,14 +165,13 @@ DB 스키마 (Flyway, Story 10):
 - 실행·실패 개수는 `target/surefire-reports/TEST-*.xml`의 `tests`/`failures`/`errors`/`skipped`를 합산해 확인한다 (`-q` 실행 시 요약이 출력되지 않음)
 - 출력의 stack trace는 오류 처리 테스트가 의도적으로 남기는 로그다. 성공·실패 판단은 위 XML 합산으로만 한다
 - 확인용 서버를 띄울 때는 사용자의 서버와 겹치지 않도록 다른 포트를 쓰고, 확인 후 반드시 종료한다: `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--server.port=18080"`
-- 실제 MySQL을 건드리지 않는 확인용 서버(H2 + Stub): `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.useTestClasspath=true" "-Dspring-boot.run.arguments=--server.port=18080 --spring.datasource.url=jdbc:h2:mem:verify;MODE=MySQL;DB_CLOSE_DELAY=-1 --spring.datasource.username=sa --spring.datasource.password= --ai.client=stub"`. Docker Desktop이 꺼져 있을 때도 쓴다
-  - 이 서버는 `app.api-key`를 못 읽어 `API_KEY is not set`으로 시작에 실패한다. arguments에 `--app.api-key=<임시 더미 값>`을 추가하고, 요청 헤더 `X-API-Key`에 같은 값을 쓴다 (Story 14에서 확인)
-  - 이 서버는 테스트 설정(호출 제한 1000)을 읽는다. 429를 확인하려면 arguments에 `--ai.rate-limit.max-requests-per-minute=10`을 추가한다
+- 실제 MySQL을 건드리지 않는 확인용 서버는 위 Docker 항목의 확인용 실행(`docker compose -p product-api-verify`, `APP_PORT=18080`, 그 명령 안에서만 쓰는 임시 계정과 `API_KEY`, 끝나면 `down -v`)으로 띄운다. H2 확인용 서버는 H2 의존성을 뺐으므로 쓰지 않는다
+  - 이 스택은 운영 설정을 읽으므로 AI 호출 제한은 기본 10이다. 요청 헤더 `X-API-Key`에는 임시로 넘긴 `API_KEY`와 같은 값을 쓴다
 - 확인용 서버 종료: `Get-NetTCPConnection -LocalPort 18080 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }`
 
 CI (GitHub Actions):
 - 설정 파일: `.github/workflows/ci.yml`. `main` push와 `main` 대상 PR에서 Java 21로 `./mvnw -B test` 실행
-- 위 H2 테스트 설정으로만 돌아간다. CI에 MySQL, DB 계정 환경 변수, `secrets`를 추가하지 않는다
+- 통합 테스트는 Testcontainers가 러너의 Docker로 MySQL 컨테이너를 띄워 실행한다. CI에 MySQL 서비스, DB 계정 환경 변수, `secrets`를 추가하지 않는다
 - 권한은 `contents: read`만 둔다. 늘려야 하면 먼저 이유를 설명하고 확인을 받는다
 - `mvnw`는 Git에 실행 권한(`100755`)으로 기록되어 있다. 이 권한이 빠지면 CI가 실패한다
 
@@ -185,23 +185,23 @@ CI (GitHub Actions):
 | `ProductControllerTest` | MockMvc standaloneSetup + 가짜 `ProductService`. 상태 코드, 검증, 잘못된 요청이 Service에 닿지 않는지(`verifyNoInteractions`) |
 | `GlobalExceptionHandlerTest` | 오류 응답 형식, 모든 `ErrorCode`의 상태 코드·메시지, detail·500 시 내부 정보 비노출 (테스트 전용 `FailingController` 사용) |
 | `ProductTest` | `changeInfo`가 설명을 유지하는지, `changeDescription`이 이름·가격을 유지하는지 |
-| `ProductApiIntegrationTest` | `@SpringBootTest` + H2. Controller부터 DB까지 실제 저장·수정·삭제 확인 |
+| `ProductApiIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너. Controller부터 DB까지 실제 저장·수정·삭제 확인 |
 | `ProductApiApplicationTests` | 컨텍스트 로딩 |
 | `StubAiDescriptionClientTest` | Stub 문구, `Locale.KOREA` 천 단위 쉼표, 0원·255자 경계값 |
 | `ProductDescriptionServiceTest` | Mockito로 가짜 `ProductService`·`AiDescriptionClient` 주입. 404 시 AI 미호출, 429, 502/503/504 변환, 빈 응답 502, 사용량 로그 |
 | `ProductDescriptionControllerTest` | MockMvc standaloneSetup. 상태 코드와 오류 형식, AI 내부 메시지 비노출 |
-| `ProductDescriptionIntegrationTest` | `@SpringBootTest` + H2 + 실제 Stub. 응답 확인 후 Repository로 DB가 바뀌지 않았는지 확인 |
+| `ProductDescriptionIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너 + 실제 Stub. 응답 확인 후 Repository로 DB가 바뀌지 않았는지 확인 |
 | `GeminiAiDescriptionClientTest` | `FakeGeminiServer`(JDK `HttpServer`, localhost)에 실제 HTTP 요청. 요청 형식, 파싱, 상태 코드별 예외, 타임아웃, 연결 실패, 잘린 응답 |
 | `AiRateLimiterTest` | 가짜 `Clock`. 한도 경계(10/11회), 분이 바뀌면 초기화, 동시 호출 |
-| `AiRateLimitIntegrationTest` | `@SpringBootTest` + H2 + 고정 `Clock`, 한도 2. 3번째 429 |
+| `AiRateLimitIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너 + 고정 `Clock`, 한도 2. 3번째 429 |
 | `AiClientSelectionTest` | `ApplicationContextRunner`. `ai.client` 값에 따라 구현체가 하나만 등록되는지, 키 없으면 시작 실패 |
-| `GeminiDescriptionIntegrationTest` | `@SpringBootTest` + H2 + `ai.client=gemini` + `FakeGeminiServer`. 전체 흐름과 오류별 상태 코드 |
-| `DescriptionReviewFlowIntegrationTest` | `@SpringBootTest` + H2. 등록 → 초안 생성(저장 안 됨) → 설명 저장 → 조회, 수정 시 설명 유지, 1000/1001자. Repository로 DB 확인 |
-| `FlywayMigrationTest` | `@SpringBootTest` + H2. V1·V2 적용 여부, `description` 컬럼 길이와 NULL 허용 |
-| `ApiKeyProtectionIntegrationTest` | `@SpringBootTest` + H2, 기본 헤더 없는 MockMvc. 키 없음/틀림(앞부분 일치, 길이 다름, 대소문자, 빈 값) 401과 DB 불변, 올바른 키 201, GET 개방, 없는 상품도 키 없으면 401 |
+| `GeminiDescriptionIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너 + `ai.client=gemini` + `FakeGeminiServer`. 전체 흐름과 오류별 상태 코드 |
+| `DescriptionReviewFlowIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너. 등록 → 초안 생성(저장 안 됨) → 설명 저장 → 조회, 수정 시 설명 유지, 1000/1001자. Repository로 DB 확인 |
+| `FlywayMigrationTest` | `@SpringBootTest` + MySQL 컨테이너. V1·V2 적용 여부, `description` 컬럼 길이와 NULL 허용 |
+| `ApiKeyProtectionIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너, 기본 헤더 없는 MockMvc. 키 없음/틀림(앞부분 일치, 길이 다름, 대소문자, 빈 값) 401과 DB 불변, 올바른 키 201, GET 개방, 없는 상품도 키 없으면 401 |
 | `ApiKeyStartupTest` | `ApplicationContextRunner`. `API_KEY`가 없거나 공백이면 시작 실패 |
-| `HealthCheckIntegrationTest` | `@SpringBootTest` + H2, 헤더 없는 MockMvc. health 200·상세 비노출, `/actuator`·env·beans 등 404 |
-| `WebViewIntegrationTest` | `@SpringBootTest` + H2, 헤더 없는 MockMvc. `/` → index.html, `fetch('/products')` 사용, `innerHTML`·`X-API-Key`·쓰기 요청 없음, `word-break: keep-all`(테스터 피드백: 단어 중간 줄바꿈) |
+| `HealthCheckIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너, 헤더 없는 MockMvc. health 200·상세 비노출, `/actuator`·env·beans 등 404 |
+| `WebViewIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너, 헤더 없는 MockMvc. `/` → index.html, `fetch('/products')` 사용, `innerHTML`·`X-API-Key`·쓰기 요청 없음, `word-break: keep-all`(테스터 피드백: 단어 중간 줄바꿈) |
 | `DescriptionQualityCheckerTest` | 채점기 규칙별 정상·위반·경계값 (3/4문장, 이름 뺀 300/301자, 내용 한글 19/20자, 가격 표기, 존댓말) |
 | `DescriptionQualityEvaluationTest` | `eval/prompt-v*.json` 기록 채점. 이전 버전은 점수만 출력, 현재 버전(v4)은 실패 1건 이하 |
 
@@ -210,7 +210,8 @@ CI (GitHub Actions):
 - 코드를 바꾸면 관련 테스트를 실행하고, 마지막에 전체 테스트를 실행해 결과를 그대로 보고한다. 작업 전 기준과 비교해 늘거나 줄어든 테스트와 그 이유를 함께 적는다.
 - 기능 추가·수정 시 정상, 예외, 경계값(예: 255자 허용 / 256자 거부)을 모두 테스트한다.
 - 버그를 고칠 때는 먼저 실패하는 테스트로 재현한 뒤 수정한다.
-- 테스트에서 실제 MySQL이나 외부 서비스를 호출하지 않는다. H2와 Mockito를 사용한다.
+- 테스트에서 사용자의 실제 MySQL(로컬·배포)이나 외부 서비스를 호출하지 않는다. DB가 필요한 테스트는 Testcontainers MySQL 컨테이너를, 나머지는 Mockito를 사용한다. H2로 되돌리지 않는다.
+- 로컬에서 전체 테스트를 돌리려면 Docker Desktop이 켜져 있어야 한다. 단위 테스트만 돌릴 때(`-Dtest=ProductServiceTest` 등)는 필요 없다.
 - DB 반영 여부는 응답만으로 판단하지 않는다. 통합 테스트에서 Repository로 다시 조회해 확인한다.
 - 테스트를 통과시키기 위해 기존 테스트의 기대값을 임의로 바꾸지 않는다. API 계약이 바뀌는 경우에만 바꾸고, 그 사실을 보고한다.
 

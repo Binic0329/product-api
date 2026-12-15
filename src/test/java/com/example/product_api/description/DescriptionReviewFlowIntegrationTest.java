@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -20,10 +21,12 @@ import org.springframework.web.context.WebApplicationContext;
 import com.jayway.jsonpath.JsonPath;
 
 import com.example.product_api.TestApiKey;
+import com.example.product_api.TestcontainersConfiguration;
 import com.example.product_api.product.Product;
 import com.example.product_api.product.ProductRepository;
 
-// 상품 등록 → AI 초안 생성(저장 안 함) → 사람이 검토한 설명 저장 → 조회까지 전체 흐름을 H2로 검증한다 (Story 10)
+// 상품 등록 → AI 초안 생성(저장 안 함) → 사람이 검토한 설명 저장 → 조회까지 전체 흐름을 MySQL 컨테이너로 검증한다 (Story 10)
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 class DescriptionReviewFlowIntegrationTest {
 
@@ -38,7 +41,7 @@ class DescriptionReviewFlowIntegrationTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(context).defaultRequest(TestApiKey.defaultRequest()).build();
-        productRepository.deleteAll();   // 테스트용 H2 DB만 비운다
+        productRepository.deleteAll();   // 테스트용 MySQL 컨테이너만 비운다
     }
 
     @Test

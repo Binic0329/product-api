@@ -20,12 +20,13 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.example.product_api.TestApiKey;
+import com.example.product_api.TestcontainersConfiguration;
 import com.example.product_api.product.Product;
 import com.example.product_api.product.ProductRepository;
 
 // 앱 전체를 띄워, 설정한 한도를 넘으면 429가 나가는지 확인한다
 @SpringBootTest(properties = "ai.rate-limit.max-requests-per-minute=2")
-@Import(AiRateLimitIntegrationTest.FixedClockConfig.class)
+@Import({AiRateLimitIntegrationTest.FixedClockConfig.class, TestcontainersConfiguration.class})
 class AiRateLimitIntegrationTest {
 
     // 실행 중에 분이 바뀌어 카운터가 초기화되지 않도록 시간을 고정한다
@@ -47,7 +48,7 @@ class AiRateLimitIntegrationTest {
     @Test
     void thirdCallIsRejectedAndMissingProductDoesNotUseLimit() throws Exception {
         MockMvc mockMvc = MockMvcBuilders.webAppContextSetup(context).defaultRequest(TestApiKey.defaultRequest()).build();
-        productRepository.deleteAll();   // 테스트용 H2 DB만 비운다
+        productRepository.deleteAll();   // 테스트용 MySQL 컨테이너만 비운다
         String url = "/products/" + productRepository.save(new Product("Keyboard", 50000)).getId()
             + "/generate-description";
 
