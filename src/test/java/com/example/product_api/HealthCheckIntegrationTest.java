@@ -8,12 +8,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 // 배포 플랫폼이 부르는 health check는 키 없이 열리고, 다른 Actuator 엔드포인트는 노출되지 않는지 검증한다 (Story 15)
 // 플랫폼은 X-API-Key를 보내지 않으므로 기본 헤더 없는 MockMvc를 쓴다
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 class HealthCheckIntegrationTest {
 

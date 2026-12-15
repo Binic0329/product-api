@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -18,6 +19,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 // 테스터용 읽기 전용 화면(static/index.html)이 키 없이 열리고, 기존 GET /products API를 쓰는지 검증한다 (Story 15)
 // 화면의 JavaScript 동작은 브라우저에서 직접 확인한다
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 class WebViewIntegrationTest {
 

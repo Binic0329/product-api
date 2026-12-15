@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -17,11 +18,13 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.example.product_api.TestApiKey;
+import com.example.product_api.TestcontainersConfiguration;
 import com.example.product_api.product.Product;
 import com.example.product_api.product.ProductRepository;
 
 // ai.client=gemini로 앱 전체를 띄우고, Gemini 주소만 가짜 서버(localhost)로 바꿔
 // Controller → Service → GeminiAiDescriptionClient → (가짜) Gemini까지 실제로 연결되는지 검증한다
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest(properties = {
     "ai.client=gemini",
     "ai.gemini.model=test-model",
@@ -57,7 +60,7 @@ class GeminiDescriptionIntegrationTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(context).defaultRequest(TestApiKey.defaultRequest()).build();
-        productRepository.deleteAll();   // 테스트용 H2 DB만 비운다
+        productRepository.deleteAll();   // 테스트용 MySQL 컨테이너만 비운다
         gemini.reset();
     }
 

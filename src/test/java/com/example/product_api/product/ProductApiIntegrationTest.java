@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -20,8 +21,10 @@ import org.springframework.web.context.WebApplicationContext;
 import com.jayway.jsonpath.JsonPath;
 
 import com.example.product_api.TestApiKey;
+import com.example.product_api.TestcontainersConfiguration;
 
-// 앱 전체를 띄워 Controller → Service → Repository → DB(H2)까지 실제로 동작하는지 검증한다
+// 앱 전체를 띄워 Controller → Service → Repository → DB(MySQL 컨테이너)까지 실제로 동작하는지 검증한다
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 class ProductApiIntegrationTest {
 
@@ -36,7 +39,7 @@ class ProductApiIntegrationTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(context).defaultRequest(TestApiKey.defaultRequest()).build();
-        productRepository.deleteAll();   // 테스트용 H2 DB만 비운다
+        productRepository.deleteAll();   // 테스트용 MySQL 컨테이너만 비운다
     }
 
     @Test

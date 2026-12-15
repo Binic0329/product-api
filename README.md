@@ -111,7 +111,7 @@ PUT  /products/{id}/description            확인·수정한 설명을 별도 �
 
 | 구분 | 환경 | 확인하는 것 |
 |---|---|---|
-| 자동 테스트 (현재 191개) | [GitHub Actions](https://github.com/Binic0329/product-api/actions), H2 메모리 DB | PR·push마다 단위·통합 테스트. AI는 가짜 Gemini 서버로 대신해 키 없이 실행 |
+| 자동 테스트 (현재 191개) | [GitHub Actions](https://github.com/Binic0329/product-api/actions), Testcontainers MySQL 8.4 | PR·push마다 단위·통합 테스트. AI는 가짜 Gemini 서버로 대신해 키 없이 실행 |
 | 수동 확인 | 로컬 MySQL, 배포 환경 MySQL | 실제 서버에 요청([`api.http`](api.http))을 보내 상태 코드를 확인하고, DB를 직접 조회해 저장 결과 확인 |
 
 대표 검증 사례:
@@ -156,7 +156,7 @@ AI가 선택지와 장단점을 제시하면 최종 결정은 직접 내렸습�
 | Database | MySQL 8.4 |
 | ORM | Spring Data JPA, Hibernate |
 | DB Migration | Flyway (`src/main/resources/db/migration`) |
-| Test | JUnit, Mockito, MockMvc, H2 (테스트 전용 메모리 DB) |
+| Test | JUnit, Mockito, MockMvc, Testcontainers (통합 테스트용 MySQL 컨테이너) |
 | Build | Maven (Maven Wrapper 포함) |
 | CI | GitHub Actions (PR·push 시 전체 테스트 자동 실행) |
 | Container | Docker, Docker Compose (앱 + MySQL) |
@@ -433,7 +433,7 @@ Story 9까지는 Hibernate가 `products` 테이블을 만들었기 때문에, Fl
 
 실행: `.\mvnw.cmd test` (macOS / Linux: `./mvnw test`)
 
-테스트는 MySQL이나 환경 변수 없이 H2 메모리 DB로 실행됩니다 (`src/test/resources/application.properties`). 테스트 DB의 테이블도 실제 서버와 같은 Flyway 마이그레이션(V1, V2)으로 만들어집니다. `main` 브랜치 대상 PR을 만들거나 `main`에 push하면 GitHub Actions가 같은 테스트를 자동으로 실행합니다 (`.github/workflows/ci.yml`).
+통합 테스트는 Testcontainers로 띄운 MySQL 8.4 컨테이너에서 실행됩니다 (실제 서버와 같은 버전, `TestcontainersConfiguration`). 테이블도 실제 서버와 같은 Flyway 마이그레이션(V1, V2)으로 만들어지므로, H2 같은 대체 DB로는 놓칠 수 있는 MySQL 동작 차이도 테스트에서 드러납니다. 로컬에서 실행하려면 Docker Desktop이 켜져 있어야 하고, DB 계정이나 환경 변수는 필요 없습니다. `main` 브랜치 대상 PR을 만들거나 `main`에 push하면 GitHub Actions가 같은 테스트를 자동으로 실행합니다 (`.github/workflows/ci.yml`).
 
 | 테스트 | 방식 | 검증 내용 |
 |---|---|---|
@@ -441,22 +441,22 @@ Story 9까지는 Hibernate가 `products` 테이블을 만들었기 때문에, Fl
 | `ProductControllerTest` | MockMvc + 가짜 Service | 상태 코드, 입력값 검증, 응답 필드 순서, 설명 1000자 허용 / 1001자 거부 |
 | `GlobalExceptionHandlerTest` | MockMvc | 오류 응답 형식, ErrorCode별 상태 코드·메시지, 내부 정보 비노출 |
 | `ProductTest` | 단위 테스트 | 상품 수정 시 설명 유지, 설명 저장 시 이름·가격 유지 |
-| `ProductApiIntegrationTest` | Spring Boot + H2 | Controller부터 DB까지 실제 저장·수정·삭제 |
+| `ProductApiIntegrationTest` | Spring Boot + MySQL 컨테이너 | Controller부터 DB까지 실제 저장·수정·삭제 |
 | `StubAiDescriptionClientTest` | 단위 테스트 | Stub 설명 문구, 가격 쉼표 형식, 경계값 |
 | `ProductDescriptionServiceTest` | Mockito (가짜 Service, 가짜 AI) | 404 시 AI 미호출, 호출 제한 429, AI 실패 502, 한도 초과 503, 지연 504, 빈 응답 502, 사용량 로그 |
 | `ProductDescriptionControllerTest` | MockMvc + 가짜 Service | 상태 코드, 오류 형식, AI 내부 메시지 비노출 |
-| `ProductDescriptionIntegrationTest` | Spring Boot + H2 (Stub 모드) | 설명 생성 후 DB가 바뀌지 않았는지 확인 |
+| `ProductDescriptionIntegrationTest` | Spring Boot + MySQL 컨테이너 (Stub 모드) | 설명 생성 후 DB가 바뀌지 않았는지 확인 |
 | `GeminiAiDescriptionClientTest` | 가짜 Gemini 서버 (localhost) | 요청 형식(모델 경로, 키 헤더, 프롬프트), 응답 파싱, 401/403/5xx·429·타임아웃·연결 실패·잘못된 응답·잘린 응답 구분, 토큰 수 로그 |
 | `AiRateLimiterTest` | 가짜 Clock | 10회 허용 / 11회 거부, 다음 분에 초기화, 한도 0, 음수면 시작 실패, 동시 호출 |
-| `AiRateLimitIntegrationTest` | Spring Boot + H2 (한도 2) | 3번째 호출 429, 404는 한도를 쓰지 않음 |
+| `AiRateLimitIntegrationTest` | Spring Boot + MySQL 컨테이너 (한도 2) | 3번째 호출 429, 404는 한도를 쓰지 않음 |
 | `AiClientSelectionTest` | Spring 컨텍스트 | 설정에 따라 Stub/Gemini 중 하나만 등록, 키 없으면 시작 실패 |
-| `GeminiDescriptionIntegrationTest` | Spring Boot + H2 + 가짜 Gemini 서버 | Gemini 모드에서 Controller부터 Gemini 호출까지 연결, 오류별 상태 코드 |
-| `DescriptionReviewFlowIntegrationTest` | Spring Boot + H2 | 등록 → 초안 생성(저장 안 됨) → 검토한 설명 저장 → 조회, 수정 시 설명 유지 |
-| `FlywayMigrationTest` | Spring Boot + H2 | V1·V2 적용, `description` 컬럼(VARCHAR(1000), NULL 허용) |
-| `ApiKeyProtectionIntegrationTest` | Spring Boot + H2 | 키 없음·틀린 키(앞부분만 일치, 길이 다름, 대소문자, 빈 값)면 401이고 DB가 바뀌지 않음, 올바른 키면 통과, 키가 없어도 GET은 200, 없는 상품도 키가 없으면 401 |
+| `GeminiDescriptionIntegrationTest` | Spring Boot + MySQL 컨테이너 + 가짜 Gemini 서버 | Gemini 모드에서 Controller부터 Gemini 호출까지 연결, 오류별 상태 코드 |
+| `DescriptionReviewFlowIntegrationTest` | Spring Boot + MySQL 컨테이너 | 등록 → 초안 생성(저장 안 됨) → 검토한 설명 저장 → 조회, 수정 시 설명 유지 |
+| `FlywayMigrationTest` | Spring Boot + MySQL 컨테이너 | V1·V2 적용, `description` 컬럼(VARCHAR(1000), NULL 허용) |
+| `ApiKeyProtectionIntegrationTest` | Spring Boot + MySQL 컨테이너 | 키 없음·틀린 키(앞부분만 일치, 길이 다름, 대소문자, 빈 값)면 401이고 DB가 바뀌지 않음, 올바른 키면 통과, 키가 없어도 GET은 200, 없는 상품도 키가 없으면 401 |
 | `ApiKeyStartupTest` | Spring 컨텍스트 | `API_KEY`가 없거나 공백이면 시작 실패 |
-| `HealthCheckIntegrationTest` | Spring Boot + H2 | 키 없이 `/actuator/health` 200, 상세 정보 비노출, `/actuator`·env·beans 등 다른 엔드포인트 404 |
-| `WebViewIntegrationTest` | Spring Boot + H2 | 키 없이 `/` 화면 200, `GET /products` 사용, `innerHTML`·키·쓰기 요청 없음, 한글 단어 단위 줄바꿈(`word-break: keep-all`) (화면 동작은 브라우저로 확인) |
+| `HealthCheckIntegrationTest` | Spring Boot + MySQL 컨테이너 | 키 없이 `/actuator/health` 200, 상세 정보 비노출, `/actuator`·env·beans 등 다른 엔드포인트 404 |
+| `WebViewIntegrationTest` | Spring Boot + MySQL 컨테이너 | 키 없이 `/` 화면 200, `GET /products` 사용, `innerHTML`·키·쓰기 요청 없음, 한글 단어 단위 줄바꿈(`word-break: keep-all`) (화면 동작은 브라우저로 확인) |
 | `DescriptionQualityCheckerTest` | 단위 테스트 | AI 설명 채점기의 규칙별 정상·위반·경계값 (3/4문장, 300/301자, 내용 19/20자 등) |
 | `DescriptionQualityEvaluationTest` | 기록 파일 채점 | 실제 Gemini 응답 기록(v1~v4)을 채점, 현재 프롬프트(v4)는 실패 1건 이하 |
 
