@@ -14,7 +14,7 @@
 | **3가지** | AI 장애를 상태 코드로 구분: 한도 초과 503, 응답 지연 504, 그 밖의 오류 502 |
 | **3 → 7** | 샘플 8개 중 프롬프트 규칙을 통과한 수 (v1 → v4). 모델 정확도가 아니라 정한 규칙을 지킨 개수 |
 | **4명** | 실제 테스터 피드백으로 모바일 한글 줄바꿈을 고치고 재배포 |
-| **182개** | 자동 테스트. PR·push마다 GitHub Actions에서 실행 |
+| **191개** | 자동 테스트. PR·push마다 GitHub Actions에서 실행 |
 
 `Java 21` `Spring Boot 4.0.9` `Spring Data JPA` `MySQL 8.4` `Flyway` `Docker` `GitHub Actions` `Gemini API`
 
@@ -111,7 +111,7 @@ PUT  /products/{id}/description            확인·수정한 설명을 별도 �
 
 | 구분 | 환경 | 확인하는 것 |
 |---|---|---|
-| 자동 테스트 (현재 182개) | [GitHub Actions](https://github.com/Binic0329/product-api/actions), H2 메모리 DB | PR·push마다 단위·통합 테스트. AI는 가짜 Gemini 서버로 대신해 키 없이 실행 |
+| 자동 테스트 (현재 191개) | [GitHub Actions](https://github.com/Binic0329/product-api/actions), H2 메모리 DB | PR·push마다 단위·통합 테스트. AI는 가짜 Gemini 서버로 대신해 키 없이 실행 |
 | 수동 확인 | 로컬 MySQL, 배포 환경 MySQL | 실제 서버에 요청([`api.http`](api.http))을 보내 상태 코드를 확인하고, DB를 직접 조회해 저장 결과 확인 |
 
 대표 검증 사례:
@@ -183,7 +183,7 @@ AI가 선택지와 장단점을 제시하면 최종 결정은 직접 내렸습�
 | GET | `/actuator/health` | 서버·DB 상태 확인 (배포 플랫폼용) | 200 `{"status":"UP"}` | 503 `{"status":"DOWN"}` |
 | GET | `/` | 상품 목록 조회 화면 (읽기 전용, `GET /products` 사용) | 200 | - |
 
-**API 키 (Story 14)**: 쓰기 요청(POST·PUT·DELETE)과 AI 호출에는 `X-API-Key` 헤더가 필요합니다. 값은 서버의 환경 변수 `API_KEY`와 같아야 하며, 없거나 틀리면 401 `Invalid or missing API key`입니다. 조회(GET), `/hello`, `/actuator/health`, 조회 화면(`/`)은 키 없이 쓸 수 있습니다. 키 검사가 먼저라서 없는 상품이어도 키가 없으면 404가 아니라 401입니다.
+**API 키 (Story 14)**: 쓰기 요청(POST·PUT·DELETE)과 AI 호출에는 `X-API-Key` 헤더가 필요합니다. 값은 서버의 환경 변수 `API_KEY`와 같아야 하며, 없거나 틀리면 401 `Invalid or missing API key`입니다. 조회(GET), `/actuator/health`, 조회 화면(`/`)은 키 없이 쓸 수 있습니다. 키 검사가 먼저라서 없는 상품이어도 키가 없으면 404가 아니라 401입니다.
 
 **AI 설명 검토·저장 흐름 (Story 10)**
 
@@ -292,25 +292,29 @@ AI usage productId=1 outcome=success elapsedMs=842
 
 ```
 src/main/java/com/example/product_api
-├── ProductController.java      # HTTP 요청 처리, 입력값 검증(@Valid)
-├── ProductService.java         # 비즈니스 로직, 트랜잭션
-├── ProductRepository.java      # DB 접근 (Spring Data JPA)
-├── Product.java                # Entity (products 테이블)
-├── ProductRequest.java         # 요청 DTO + 검증 규칙
-├── ProductResponse.java        # 상품 응답 DTO (id, name, price, description)
-├── ProductDescriptionRequest.java    # 설명 저장 요청 DTO + 검증 규칙
-├── GlobalExceptionHandler.java # 전역 예외 처리
-├── ApiErrorResponse.java       # 오류 응답 형식
-├── ApiKeyInterceptor.java      # 쓰기·AI 호출의 X-API-Key 검사 (Story 14)
-├── HelloController.java        # GET /hello 학습용 엔드포인트 (상품 API와 무관)
-├── ProductDescriptionController.java # AI 상품 설명 생성 API
-├── ProductDescriptionService.java    # 상품 조회 → 호출 제한 → AI 호출 → 오류 변환, 사용량 로그
-├── AiRateLimiter.java                # 1분 단위 AI 호출 제한 (Story 13)
-├── ProductDescriptionResponse.java   # 설명 생성 응답 DTO
-├── AiDescriptionClient.java          # AI 호출 인터페이스
-├── StubAiDescriptionClient.java      # 실제 호출 없는 Stub 구현 (Story 8, 기본값)
-├── GeminiAiDescriptionClient.java    # Google Gemini API 구현 (Story 9)
-└── AiClientException.java, AiUnavailableException.java, AiTimeoutException.java # AI 실패 / 한도 초과 / 응답 지연
+├── ProductApiApplication.java
+├── product/                          # 상품 CRUD와 설명 저장
+│   ├── ProductController.java        # HTTP 요청 처리, 입력값 검증(@Valid)
+│   ├── ProductService.java           # 비즈니스 로직, 트랜잭션
+│   ├── ProductRepository.java        # DB 접근 (Spring Data JPA)
+│   ├── Product.java                  # Entity (products 테이블), changeInfo·changeDescription
+│   ├── ProductRequest.java           # 요청 DTO + 검증 규칙
+│   ├── ProductResponse.java          # 상품 응답 DTO (id, name, price, description)
+│   ├── ProductDescriptionRequest.java # 설명 저장 요청 DTO + 검증 규칙
+│   └── ProductNotFoundException.java # 없는 상품 (404)
+├── description/                      # AI 상품 설명 초안 생성
+│   ├── ProductDescriptionController.java
+│   ├── ProductDescriptionService.java  # 상품 조회 → 호출 제한 → AI 호출 → 오류 변환, 사용량 로그
+│   └── ProductDescriptionResponse.java
+├── ai/                               # 외부 AI 호출
+│   ├── AiDescriptionClient.java      # AI 호출 인터페이스
+│   ├── StubAiDescriptionClient.java  # 실제 호출 없는 Stub 구현 (Story 8, 기본값)
+│   ├── GeminiAiDescriptionClient.java # Google Gemini API 구현 (Story 9)
+│   ├── AiRateLimiter.java            # 1분 단위 AI 호출 제한 (Story 13)
+│   └── AiClientException.java, AiUnavailableException.java, AiTimeoutException.java # AI 실패 / 한도 초과 / 응답 지연
+└── common/
+    ├── error/                        # GlobalExceptionHandler, ApiErrorResponse, ErrorCode, BusinessException
+    └── security/                     # ApiKeyInterceptor: 쓰기·AI 호출의 X-API-Key 검사 (Story 14)
 
 src/main/resources/static
 └── index.html    # 테스터용 읽기 전용 상품 목록 화면 (JavaScript로 GET /products 호출, Story 15)
@@ -433,7 +437,8 @@ Story 9까지는 Hibernate가 `products` 테이블을 만들었기 때문에, Fl
 |---|---|---|
 | `ProductServiceTest` | Mockito (가짜 Repository) | 조회·등록·수정·삭제, 404 처리, 설명 저장, 수정 시 설명 유지 |
 | `ProductControllerTest` | MockMvc + 가짜 Service | 상태 코드, 입력값 검증, 응답 필드 순서, 설명 1000자 허용 / 1001자 거부 |
-| `GlobalExceptionHandlerTest` | MockMvc | 오류 응답 형식, 내부 정보 비노출 |
+| `GlobalExceptionHandlerTest` | MockMvc | 오류 응답 형식, ErrorCode별 상태 코드·메시지, 내부 정보 비노출 |
+| `ProductTest` | 단위 테스트 | 상품 수정 시 설명 유지, 설명 저장 시 이름·가격 유지 |
 | `ProductApiIntegrationTest` | Spring Boot + H2 | Controller부터 DB까지 실제 저장·수정·삭제 |
 | `StubAiDescriptionClientTest` | 단위 테스트 | Stub 설명 문구, 가격 쉼표 형식, 경계값 |
 | `ProductDescriptionServiceTest` | Mockito (가짜 Service, 가짜 AI) | 404 시 AI 미호출, 호출 제한 429, AI 실패 502, 한도 초과 503, 지연 504, 빈 응답 502, 사용량 로그 |
