@@ -314,7 +314,7 @@ class ProductControllerTest {
             .andExpect(status().isNotFound());
     }
 
-    // 응답은 ProductResponse라서 필드 순서가 id, name, price, description으로 고정된다
+    // 응답은 ProductResponse라서 필드 순서가 id, name, price, description, category로 고정된다
     @Test
     void getProductReturnsFieldsInOrderWithDescription() throws Exception {
         Product keyboard = product(1L, "Keyboard", 50000);
@@ -324,7 +324,7 @@ class ProductControllerTest {
         mockMvc.perform(get("/products/1"))
             .andExpect(status().isOk())
             .andExpect(content().json(
-                "{\"id\":1,\"name\":\"Keyboard\",\"price\":50000,\"description\":\"타건감이 좋은 키보드입니다.\"}",
+                "{\"id\":1,\"name\":\"Keyboard\",\"price\":50000,\"description\":\"타건감이 좋은 키보드입니다.\",\"category\":null}",
                 JsonCompareMode.STRICT))
             .andExpect(content().string(startsWith("{\"id\":1,\"name\":\"Keyboard\",\"price\":50000,\"description\"")));
     }
