@@ -41,7 +41,7 @@
 | `ProductController` | HTTP 요청·응답만 담당. `@Valid` 검증, 상태 코드 지정, Entity → `ProductResponse` 변환. 비즈니스 로직을 두지 않는다. 설명 저장 `PUT /products/{id}/description`도 여기 있다 |
 | `ProductService` | 비즈니스 로직과 트랜잭션(`@Transactional`). 없는 상품은 `ProductNotFoundException`(→ 404). 값은 `Product.changeInfo`/`changeDescription`으로 바꾸고, `updateDescription`은 설명만 바꾼다 |
 | `ProductRepository` | `JpaRepository<Product, Long>`. DB 접근만 담당 |
-| `Product` | JPA Entity (`products` 테이블). id는 `@GeneratedValue(IDENTITY)`로 DB가 생성. setter 없이 `changeInfo(name, price)`(설명 유지), `changeDescription(description)`으로만 값을 바꾼다. `description`(최대 1000자, null 허용) |
+| `Product` | JPA Entity (`products` 테이블). id는 `@GeneratedValue(IDENTITY)`로 DB가 생성. setter 없이 `changeInfo(name, price)`(설명 유지), `changeDescription(description)`으로만 값을 바꾼다. `description`(최대 1000자, null 허용). `@DynamicUpdate`로 바뀐 컬럼만 UPDATE (설명 저장과 가격 수정이 서로 덮어쓰지 않게) |
 | `ProductSearchCondition` | `GET /products` 쿼리 파라미터 DTO(`@Valid`). 검증 규칙은 여기에 둔다 |
 | `ProductRequest` | POST/PUT 요청 DTO. 검증 규칙은 여기에 둔다. description은 받지 않는다 |
 | `ProductResponse` | 상품 응답 record `{id, name, price, description}`. 상품 API는 Entity를 그대로 응답하지 않는다 |
@@ -194,7 +194,7 @@ CI (GitHub Actions):
 | `ProductControllerTest` | MockMvc standaloneSetup + 가짜 `ProductService`. 상태 코드, 검증, 잘못된 요청이 Service에 닿지 않는지(`verifyNoInteractions`), 검색 파라미터 전달·기본값·잘못된 검색 조건 400 |
 | `GlobalExceptionHandlerTest` | 오류 응답 형식, 모든 `ErrorCode`의 상태 코드·메시지, detail·500 시 내부 정보 비노출, 쿼리 파라미터 타입 변환 실패 고정 메시지 (테스트 전용 `FailingController` 사용) |
 | `ProductTest` | `changeInfo`가 설명을 유지하는지, `changeDescription`이 이름·가격을 유지하는지 |
-| `ProductApiIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너. Controller부터 DB까지 실제 저장·수정·삭제 확인 |
+| `ProductApiIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너. Controller부터 DB까지 실제 저장·수정·삭제 확인. 설명 저장이 다른 트랜잭션의 가격 수정을 되돌리지 않는지 확인 |
 | `ProductSearchIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너. 이름 검색(대소문자, `%`·`_`), 가격 양 끝 포함, 정렬 방향, 같은 값의 id 순서, 조건 조합 |
 | `ProductApiApplicationTests` | 컨텍스트 로딩 |
 | `StubAiDescriptionClientTest` | Stub 문구, `Locale.KOREA` 천 단위 쉼표, 0원·255자 경계값 |

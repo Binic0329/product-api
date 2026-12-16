@@ -14,6 +14,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -34,12 +37,37 @@ class ProductApiIntegrationTest {
     @Autowired
     private ProductRepository productRepository;
 
+    @Autowired
+    private ProductService productService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(context).defaultRequest(TestApiKey.defaultRequest()).build();
         productRepository.deleteAll();   // 테스트용 MySQL 컨테이너만 비운다
+    }
+
+    // 설명 저장이 상품을 읽은 뒤 가격 수정이 먼저 커밋돼도, 읽어 둔 옛 가격을 다시 쓰지 않아야 한다
+    @Test
+    void savingDescriptionDoesNotRevertPriceChangedByAnotherTransaction() {
+        Long id = productRepository.save(new Product("Keyboard", 50000)).getId();
+        TransactionTemplate descriptionTx = new TransactionTemplate(transactionManager);
+        TransactionTemplate priceTx = new TransactionTemplate(transactionManager);
+        priceTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        descriptionTx.executeWithoutResult(outer -> {
+            productRepository.findById(id).orElseThrow();   // 가격 50000을 읽어 둔다
+            priceTx.executeWithoutResult(inner -> productService.update(id, new ProductRequest("Keyboard", 55000)));
+            productService.updateDescription(id, "설명");
+        });
+
+        Product saved = productRepository.findById(id).orElseThrow();
+        assertThat(saved.getPrice()).isEqualTo(55000);
+        assertThat(saved.getDescription()).isEqualTo("설명");
     }
 
     @Test
