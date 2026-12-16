@@ -172,6 +172,51 @@ Content-Type: application/json
 }
 
 
+### ===== 카테고리 (Story 17) =====
+### [분류 1] 카테고리 등록 (201). 같은 이름이 이미 있으면 409 - 이름을 바꿔서 실행
+# @name createdCategory
+POST {{baseUrl}}/categories
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "name": "전자기기"
+}
+
+### [분류 2] 카테고리 목록 (200)
+GET {{baseUrl}}/categories
+
+### [분류 3] 상품에 카테고리 지정 (200) - [정상 1], [분류 1] 먼저 실행
+PUT {{baseUrl}}/products/{{createdProduct.response.body.$.id}}/category
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "categoryId": {{createdCategory.response.body.$.id}}
+}
+
+### [분류 4] 카테고리로 필터 (200)
+GET {{baseUrl}}/products?categoryId={{createdCategory.response.body.$.id}}
+
+### [분류 5] 카테고리 해제 (200, category: null)
+PUT {{baseUrl}}/products/{{createdProduct.response.body.$.id}}/category
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "categoryId": null
+}
+
+### [분류 6] 없는 카테고리 (404, Category not found)
+PUT {{baseUrl}}/products/{{createdProduct.response.body.$.id}}/category
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "categoryId": 999999
+}
+
+
 ### ===== 400 Bad Request =====
 
 ### [400-1] POST 본문에 id 포함 (id must not be provided)

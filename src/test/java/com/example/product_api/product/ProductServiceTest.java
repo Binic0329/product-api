@@ -1,5 +1,7 @@
 package com.example.product_api.product;
 
+import com.example.product_api.category.CategoryRepository;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -27,7 +29,7 @@ class ProductServiceTest {
     void setUp() {
         // 실제 DB 대신 Mockito로 만든 가짜 Repository를 넣어 Service 규칙만 검증한다
         productRepository = mock(ProductRepository.class);
-        productService = new ProductService(productRepository);
+        productService = new ProductService(productRepository, mock(CategoryRepository.class));
     }
 
     @Test

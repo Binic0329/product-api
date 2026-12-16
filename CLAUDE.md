@@ -26,8 +26,9 @@
 | 패키지 | 들어 있는 것 |
 |---|---|
 | (루트) | `ProductApiApplication` (`Clock` Bean) |
-| `product` | 상품 CRUD와 설명 저장: `Product`, `ProductRepository`, `ProductService`, `ProductController`, `ProductRequest`, `ProductResponse`, `ProductDescriptionRequest`, `ProductSearchCondition`, `ProductNotFoundException` |
+| `product` | 상품 CRUD와 설명 저장: `Product`, `ProductRepository`, `ProductService`, `ProductController`, `ProductRequest`, `ProductResponse`, `ProductDescriptionRequest`, `ProductSearchCondition`, `ProductCategoryRequest`, `ProductNotFoundException` |
 | `description` | AI 설명 초안 생성: `ProductDescriptionController`, `ProductDescriptionService`, `ProductDescriptionResponse` |
+| `category` | 상품 카테고리 (Story 17): `Category`, `CategoryRepository`, `CategoryService`, `CategoryController`, `CategoryRequest`, `CategoryResponse` |
 | `ai` | 외부 AI 호출과 호출 제한: `AiDescriptionClient`, `StubAiDescriptionClient`, `GeminiAiDescriptionClient`, `AiRateLimiter`, `AiClientException`, `AiUnavailableException`, `AiTimeoutException` |
 | `common.error` | 오류 응답: `GlobalExceptionHandler`, `ApiErrorResponse`, `ErrorCode`, `BusinessException` |
 | `common.security` | `ApiKeyInterceptor` |
@@ -44,7 +45,7 @@
 | `Product` | JPA Entity (`products` 테이블). id는 `@GeneratedValue(IDENTITY)`로 DB가 생성. setter 없이 `changeInfo(name, price)`(설명 유지), `changeDescription(description)`으로만 값을 바꾼다. `description`(최대 1000자, null 허용). `@DynamicUpdate`로 바뀐 컬럼만 UPDATE (설명 저장과 가격 수정이 서로 덮어쓰지 않게) |
 | `ProductSearchCondition` | `GET /products` 쿼리 파라미터 DTO(`@Valid`). 검증 규칙은 여기에 둔다 |
 | `ProductRequest` | POST/PUT 요청 DTO. 검증 규칙은 여기에 둔다. description은 받지 않는다 |
-| `ProductResponse` | 상품 응답 record `{id, name, price, description}`. 상품 API는 Entity를 그대로 응답하지 않는다 |
+| `ProductResponse` | 상품 응답 record `{id, name, price, description, category}`. 상품 API는 Entity를 그대로 응답하지 않는다 |
 | `ProductDescriptionRequest` | 설명 저장 요청 DTO. `@NotBlank`, `@Size(max = 1000)` |
 | `GlobalExceptionHandler` | `@RestControllerAdvice`. 모든 오류를 `ApiErrorResponse` 형식으로 변환. `BusinessException`은 `ErrorCode`의 상태 코드와 메시지로 응답 |
 | `ErrorCode` | 서비스·인터셉터가 쓰는 오류의 상태 코드와 응답 메시지 (401, 404, 429, 502, 503, 504). 메시지는 API 계약이다 |
@@ -76,6 +77,9 @@
 | DELETE | `/products/{id}` | 204 | 401, 404 |
 | POST | `/products/{id}/generate-description` | 200 | 401, 404, 429, 502, 503, 504 |
 | PUT | `/products/{id}/description` | 200 | 400, 401, 404 |
+| PUT | `/products/{id}/category` | 200 | 400, 401, 404 |
+| GET | `/categories` | 200 | - |
+| POST | `/categories` | 201 | 400, 401, 409 |
 | GET | `/actuator/health` | 200 `{"status":"UP"}` | 503 (DB 등 DOWN) |
 | GET | `/` (`static/index.html`) | 200 | - |
 
@@ -84,7 +88,14 @@ API 키 (Story 14):
 - 키 검사가 컨트롤러보다 먼저라서 없는 상품도 키가 없으면 404가 아니라 401이다. 401이면 DB·AI에 닿지 않는다
 - 키 값은 코드·로그·응답·문서에 넣지 않는다. 비교는 `MessageDigest.isEqual`(상수 시간)
 
-상품 응답 (`ProductResponse`): `{"id": 1, "name": "...", "price": 1000, "description": null}`. 필드 순서는 id, name, price, description
+상품 응답 (`ProductResponse`): `{"id": 1, "name": "...", "price": 1000, "description": null, "category": null}`. 필드 순서는 id, name, price, description, category. category는 `{"id": 1, "name": "..."}` 또는 null
+
+카테고리 (Story 17):
+- 상품 → 카테고리 다대일, 한 방향(`@ManyToOne(LAZY)`), 선택 사항. 조회는 `ProductRepository`의 `@EntityGraph`로 카테고리를 함께 가져온다 (`open-in-view=false`, N+1 방지)
+- `POST /categories` `{"name": "..."}`: `@NotBlank`, `@Size(max = 50)`, id 보내면 400, 중복(대소문자 무시)은 409 `Category name already exists`. 수정·삭제 API는 없다
+- `PUT /products/{id}/category` `{"categoryId": 1}`: null이면 해제, 필드가 없으면 400 `categoryId must be provided`, 없는 카테고리는 404 `Category not found`
+- `PUT /products/{id}`와 설명 저장은 카테고리를 유지한다
+- `GET /products?categoryId=`: 없는 id면 빈 배열
 
 목록 검색·필터·정렬 (Story 16, `GET /products`):
 - 선택 쿼리 파라미터 `q`, `minPrice`, `maxPrice`, `sort`, `order`. 하나도 없으면 기존처럼 전체를 id 오름차순으로 돌려주고 응답은 배열 그대로다 (`index.html`이 의존한다). 페이징은 없다
@@ -159,7 +170,7 @@ Docker (Story 11):
 - MySQL 계정은 볼륨이 비어 있을 때 한 번만 만들어진다. 같은 볼륨으로 다른 비밀번호를 넘기면 앱이 접속에 실패한다
 
 DB 스키마 (Flyway, Story 10):
-- 테이블 구조는 `src/main/resources/db/migration`의 SQL 파일로만 바꾼다. `V1__create_products_table.sql`(기존 테이블), `V2__add_product_description.sql`(description 추가)
+- 테이블 구조는 `src/main/resources/db/migration`의 SQL 파일로만 바꾼다. `V1__create_products_table.sql`(기존 테이블), `V2__add_product_description.sql`(description 추가), `V3__add_category.sql`(categories, category_id 추가)
 - **이미 적용된 마이그레이션 파일은 수정하지 않는다.** 변경은 새 버전 파일(`V3__...`)로 추가한다. Entity와 마이그레이션은 같은 작업에서 함께 고친다
 - `ddl-auto`를 `update`/`create`/`create-drop`으로 되돌리지 않는다 (Flyway와 충돌)
 - `spring.flyway.baseline-on-migrate=false`가 기본값이다. 기록 테이블 없는 기존 MySQL을 전환할 때만 사용자가 백업 후 `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true`로 한 번 실행한다 (README "기존 DB를 Flyway로 전환")
@@ -207,7 +218,8 @@ CI (GitHub Actions):
 | `AiClientSelectionTest` | `ApplicationContextRunner`. `ai.client` 값에 따라 구현체가 하나만 등록되는지, 키 없으면 시작 실패 |
 | `GeminiDescriptionIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너 + `ai.client=gemini` + `FakeGeminiServer`. 전체 흐름과 오류별 상태 코드 |
 | `DescriptionReviewFlowIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너. 등록 → 초안 생성(저장 안 됨) → 설명 저장 → 조회, 수정 시 설명 유지, 1000/1001자. Repository로 DB 확인 |
-| `FlywayMigrationTest` | `@SpringBootTest` + MySQL 컨테이너. V1·V2 적용 여부, `description` 컬럼 길이와 NULL 허용 |
+| `FlywayMigrationTest` | `@SpringBootTest` + MySQL 컨테이너. V1~V3 적용 여부, `description` 컬럼 길이와 NULL 허용 |
+| `CategoryIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너. 카테고리 등록·조회, 50/51자, 중복 409, 지정·해제·유지, 필터, 401 |
 | `ApiKeyProtectionIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너, 기본 헤더 없는 MockMvc. 키 없음/틀림(앞부분 일치, 길이 다름, 대소문자, 빈 값) 401과 DB 불변, 올바른 키 201, GET 개방, 없는 상품도 키 없으면 401 |
 | `ApiKeyStartupTest` | `ApplicationContextRunner`. `API_KEY`가 없거나 공백이면 시작 실패 |
 | `HealthCheckIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너, 헤더 없는 MockMvc. health 200·상세 비노출, `/actuator`·env·beans 등 404 |

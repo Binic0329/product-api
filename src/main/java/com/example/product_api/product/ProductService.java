@@ -7,13 +7,21 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.product_api.category.Category;
+import com.example.product_api.category.CategoryRepository;
+import com.example.product_api.common.error.BusinessException;
+import com.example.product_api.common.error.ErrorCode;
+
 @Service
 public class ProductService {
 
     private final ProductRepository productRepository;
 
-    public ProductService(ProductRepository productRepository) {
+    private final CategoryRepository categoryRepository;
+
+    public ProductService(ProductRepository productRepository, CategoryRepository categoryRepository) {
         this.productRepository = productRepository;
+        this.categoryRepository = categoryRepository;
     }
 
     // 검색·가격 범위·정렬. 조건이 없으면 전체를 id 오름차순으로 돌려준다
@@ -31,6 +39,10 @@ public class ProductService {
         }
         if (condition.getMaxPrice() != null) {
             spec = spec.and((root, query, cb) -> cb.lessThanOrEqualTo(root.get("price"), condition.getMaxPrice()));
+        }
+
+        if (condition.getCategoryId() != null) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("category").get("id"), condition.getCategoryId()));
         }
 
         // 값이 같은 상품의 순서가 요청마다 달라지지 않도록 id를 2차 기준으로 붙인다
@@ -71,6 +83,16 @@ public class ProductService {
     public Product updateDescription(Long id, String description) {
         Product product = findById(id);
         product.changeDescription(description);
+        return product;
+    }
+
+    // 카테고리만 바꾼다. null이면 해제
+    @Transactional
+    public Product updateCategory(Long id, Long categoryId) {
+        Product product = findById(id);
+        Category category = categoryId == null ? null : categoryRepository.findById(categoryId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.CATEGORY_NOT_FOUND));
+        product.changeCategory(category);
         return product;
     }
 

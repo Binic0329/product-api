@@ -8,6 +8,8 @@ public enum ErrorCode {
 
     INVALID_API_KEY(HttpStatus.UNAUTHORIZED, "Invalid or missing API key"),
     PRODUCT_NOT_FOUND(HttpStatus.NOT_FOUND, "Product not found"),
+    CATEGORY_NOT_FOUND(HttpStatus.NOT_FOUND, "Category not found"),
+    CATEGORY_DUPLICATE(HttpStatus.CONFLICT, "Category name already exists"),
     AI_RATE_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "AI request limit exceeded"),
     AI_SERVICE_ERROR(HttpStatus.BAD_GATEWAY, "AI service error"),
     AI_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "AI service unavailable"),

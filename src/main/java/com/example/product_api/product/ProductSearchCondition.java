@@ -18,6 +18,9 @@ public class ProductSearchCondition {
     @Min(value = 0, message = "maxPrice must be greater than or equal to 0")
     private Integer maxPrice;
 
+    // 없는 카테고리 id면 빈 목록이다
+    private Long categoryId;
+
     // 임의의 필드명을 그대로 정렬에 쓰지 않도록 허용 목록으로 제한한다
     @Pattern(regexp = "id|name|price", message = "sort must be one of: id, name, price")
     private String sort = "id";
@@ -41,6 +44,14 @@ public class ProductSearchCondition {
 
     public Integer getMaxPrice() {
         return maxPrice;
+    }
+
+    public Long getCategoryId() {
+        return categoryId;
+    }
+
+    public void setCategoryId(Long categoryId) {
+        this.categoryId = categoryId;
     }
 
     public String getSort() {

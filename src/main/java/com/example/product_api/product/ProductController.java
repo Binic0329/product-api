@@ -62,6 +62,14 @@ public class ProductController {
         return ProductResponse.from(productService.updateDescription(id, request.getDescription()));
     }
 
+    @PutMapping("/{id}/category")
+    public ProductResponse updateCategory(
+        @PathVariable Long id,
+        @Valid @RequestBody ProductCategoryRequest request
+    ) {
+        return ProductResponse.from(productService.updateCategory(id, request.getCategoryId()));
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteProduct(@PathVariable Long id) {

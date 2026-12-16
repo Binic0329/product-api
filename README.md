@@ -14,7 +14,7 @@
 | **3가지** | AI 장애를 상태 코드로 구분: 한도 초과 503, 응답 지연 504, 그 밖의 오류 502 |
 | **3 → 7** | 샘플 8개 중 프롬프트 규칙을 통과한 수 (v1 → v4). 모델 정확도가 아니라 정한 규칙을 지킨 개수 |
 | **4명** | 실제 테스터 피드백으로 모바일 한글 줄바꿈을 고치고 재배포 |
-| **215개** | 자동 테스트. PR·push마다 GitHub Actions에서 실행 |
+| **222개** | 자동 테스트. PR·push마다 GitHub Actions에서 실행 |
 
 `Java 21` `Spring Boot 4.0.9` `Spring Data JPA` `MySQL 8.4` `Flyway` `Docker` `GitHub Actions` `Gemini API`
 
@@ -111,7 +111,7 @@ PUT  /products/{id}/description            확인·수정한 설명을 별도 �
 
 | 구분 | 환경 | 확인하는 것 |
 |---|---|---|
-| 자동 테스트 (현재 215개) | [GitHub Actions](https://github.com/Binic0329/product-api/actions), Testcontainers MySQL 8.4 | PR·push마다 단위·통합 테스트. AI는 가짜 Gemini 서버로 대신해 키 없이 실행 |
+| 자동 테스트 (현재 222개) | [GitHub Actions](https://github.com/Binic0329/product-api/actions), Testcontainers MySQL 8.4 | PR·push마다 단위·통합 테스트. AI는 가짜 Gemini 서버로 대신해 키 없이 실행 |
 | 수동 확인 | 로컬 MySQL, 배포 환경 MySQL | 실제 서버에 요청([`api.http`](api.http))을 보내 상태 코드를 확인하고, DB를 직접 조회해 저장 결과 확인 |
 
 대표 검증 사례:
@@ -180,6 +180,9 @@ AI가 선택지와 장단점을 제시하면 최종 결정은 직접 내렸습�
 | DELETE | `/products/{id}` | 상품 삭제 | 204 | 401, 404 |
 | POST | `/products/{id}/generate-description` | AI 상품 설명 초안 생성 (저장 안 함) | 200 | 401, 404, 429, 502, 503, 504 |
 | PUT | `/products/{id}/description` | 검토한 상품 설명 저장 | 200 | 400, 401, 404 |
+| PUT | `/products/{id}/category` | 상품 카테고리 지정·해제 | 200 | 400, 401, 404 |
+| GET | `/categories` | 카테고리 목록 | 200 | - |
+| POST | `/categories` | 카테고리 등록 | 201 | 400, 401, 409 |
 | GET | `/actuator/health` | 서버·DB 상태 확인 (배포 플랫폼용) | 200 `{"status":"UP"}` | 503 `{"status":"DOWN"}` |
 | GET | `/` | 상품 목록 조회 화면 (읽기 전용, `GET /products` 사용) | 200 | - |
 
@@ -221,6 +224,14 @@ AI가 선택지와 장단점을 제시하면 최종 결정은 직접 내렸습�
 - `name`: 필수, 공백만 있는 값 불가, 최대 255자
 - `price`: 필수, 0 이상
 - 상품 등록·수정으로는 설명을 바꿀 수 없습니다. 이름·가격을 수정해도 저장된 설명은 유지됩니다.
+
+**카테고리**
+
+상품은 카테고리 하나에 속할 수 있습니다(선택). 상품 응답의 `category`는 `{"id": 1, "name": "전자기기"}` 또는 `null`입니다.
+
+- `POST /categories` `{"name": "전자기기"}`: 필수, 최대 50자, 중복(대소문자 무시)이면 409
+- `PUT /products/{id}/category` `{"categoryId": 1}`: `null`이면 해제, 없는 카테고리면 404
+- `GET /products?categoryId=1`: 해당 카테고리 상품만 (없는 id면 빈 배열)
 
 **목록 검색·필터·정렬 (`GET /products`)**
 
@@ -316,7 +327,7 @@ src/main/java/com/example/product_api
 │   ├── ProductRepository.java        # DB 접근 (Spring Data JPA)
 │   ├── Product.java                  # Entity (products 테이블), changeInfo·changeDescription
 │   ├── ProductRequest.java           # 요청 DTO + 검증 규칙
-│   ├── ProductResponse.java          # 상품 응답 DTO (id, name, price, description)
+│   ├── ProductResponse.java          # 상품 응답 DTO (id, name, price, description, category)
 │   ├── ProductDescriptionRequest.java # 설명 저장 요청 DTO + 검증 규칙
 │   └── ProductNotFoundException.java # 없는 상품 (404)
 ├── description/                      # AI 상품 설명 초안 생성
@@ -338,7 +349,8 @@ src/main/resources/static
 
 src/main/resources/db/migration
 ├── V1__create_products_table.sql      # 기존 products 테이블 (id, name, price)
-└── V2__add_product_description.sql    # description VARCHAR(1000) NULL 추가 (Story 10)
+├── V2__add_product_description.sql    # description VARCHAR(1000) NULL 추가 (Story 10)
+└── V3__add_category.sql               # categories 테이블, products.category_id 추가 (Story 17)
 
 (프로젝트 루트, Story 11)
 ├── Dockerfile      # 멀티 스테이지 빌드 (JDK로 jar 빌드 → JRE로 실행)
@@ -417,7 +429,7 @@ $env:GEMINI_API_KEY = "<발급받은 키>"
 
 ### Docker Compose 주의 사항 (Story 11)
 
-- 컨테이너 MySQL은 **로컬 MySQL과 별개인 새 DB**입니다. 처음 실행할 때 Flyway가 V1·V2를 적용하며, 로컬 MySQL의 데이터는 옮겨지지도 바뀌지도 않습니다.
+- 컨테이너 MySQL은 **로컬 MySQL과 별개인 새 DB**입니다. 처음 실행할 때 Flyway가 V1~V3를 적용하며, 로컬 MySQL의 데이터는 옮겨지지도 바뀌지도 않습니다.
 - `DB_USERNAME`에는 `root`를 쓸 수 없습니다. 앱 로그는 `docker compose logs -f app`으로 봅니다.
 - MySQL 포트는 호스트에 열지 않습니다 (로컬 MySQL 3306과 충돌 방지). DB를 직접 보려면 `docker compose exec db mysql -u <DB_USERNAME> -p product_api`를 씁니다.
 - 앱은 MySQL healthcheck가 통과한 뒤에 시작합니다. 이미지 빌드 때 테스트는 건너뜁니다 (테스트는 CI와 `mvnw test`가 담당).
@@ -468,7 +480,8 @@ Story 9까지는 Hibernate가 `products` 테이블을 만들었기 때문에, Fl
 | `AiClientSelectionTest` | Spring 컨텍스트 | 설정에 따라 Stub/Gemini 중 하나만 등록, 키 없으면 시작 실패 |
 | `GeminiDescriptionIntegrationTest` | Spring Boot + MySQL 컨테이너 + 가짜 Gemini 서버 | Gemini 모드에서 Controller부터 Gemini 호출까지 연결, 오류별 상태 코드 |
 | `DescriptionReviewFlowIntegrationTest` | Spring Boot + MySQL 컨테이너 | 등록 → 초안 생성(저장 안 됨) → 검토한 설명 저장 → 조회, 수정 시 설명 유지 |
-| `FlywayMigrationTest` | Spring Boot + MySQL 컨테이너 | V1·V2 적용, `description` 컬럼(VARCHAR(1000), NULL 허용) |
+| `FlywayMigrationTest` | Spring Boot + MySQL 컨테이너 | V1~V3 적용, `description` 컬럼(VARCHAR(1000), NULL 허용) |
+| `CategoryIntegrationTest` | Spring Boot + MySQL 컨테이너 | 카테고리 등록·조회·중복, 상품 지정·해제·필터 |
 | `ApiKeyProtectionIntegrationTest` | Spring Boot + MySQL 컨테이너 | 키 없음·틀린 키(앞부분만 일치, 길이 다름, 대소문자, 빈 값)면 401이고 DB가 바뀌지 않음, 올바른 키면 통과, 키가 없어도 GET은 200, 없는 상품도 키가 없으면 401 |
 | `ApiKeyStartupTest` | Spring 컨텍스트 | `API_KEY`가 없거나 공백이면 시작 실패 |
 | `HealthCheckIntegrationTest` | Spring Boot + MySQL 컨테이너 | 키 없이 `/actuator/health` 200, 상세 정보 비노출, `/actuator`·env·beans 등 다른 엔드포인트 404 |
@@ -532,7 +545,7 @@ Railway에 배포해 비전문가 테스터 4명에게 공개하고, 피드백�
 | 플랫폼 | Railway (30일 체험 크레딧) |
 | 서비스 | 앱(저장소의 `Dockerfile`로 빌드) + MySQL(볼륨). 앱은 Railway 참조 변수로 DB에 접속 |
 | 배포 흐름 | `main` 병합 → GitHub Actions CI 통과를 기다린 뒤 → 자동 빌드·배포 → `/actuator/health` 통과 시 교체 |
-| 스키마 | 첫 시작 시 Flyway가 V1·V2 적용 (`ddl-auto=validate` 유지) |
+| 스키마 | 첫 시작 시 Flyway가 V1~V3 적용 (`ddl-auto=validate` 유지) |
 | 비밀값 | DB 계정, `API_KEY`, `GEMINI_API_KEY`는 Railway 변수에 직접 입력. 코드·문서·로그에 없음 |
 | 공개 범위 | 조회(`GET`)와 화면만 키 없이 공개. 등록·수정·삭제·AI 호출은 `X-API-Key` 필요 |
 

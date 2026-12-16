@@ -9,7 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// 빈 MySQL 컨테이너에 Flyway가 V1 → V2를 차례로 적용해, Entity와 맞는 테이블을 만드는지 검증한다
+// 빈 MySQL 컨테이너에 Flyway가 V1 → V2 → V3를 차례로 적용해, Entity와 맞는 테이블을 만드는지 검증한다
 // (Hibernate는 ddl-auto=validate라서 테이블이 맞지 않으면 컨텍스트 로딩 자체가 실패한다)
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -23,7 +23,7 @@ class FlywayMigrationTest {
 
     @Test
     void allMigrationsAreApplied() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
         assertThat(flyway.info().pending()).isEmpty();
     }
 
