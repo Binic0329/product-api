@@ -6,9 +6,12 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 
 // DB의 products 테이블 한 줄(row)과 연결되는 클래스
 @Entity
+// 바뀐 컬럼만 UPDATE한다. 설명 저장이 그사이 바뀐 가격을 옛 값으로 덮어쓰지 않게 한다
+@DynamicUpdate
 @Table(name = "products")
 public class Product {
 

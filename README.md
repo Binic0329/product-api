@@ -14,7 +14,7 @@
 | **3가지** | AI 장애를 상태 코드로 구분: 한도 초과 503, 응답 지연 504, 그 밖의 오류 502 |
 | **3 → 7** | 샘플 8개 중 프롬프트 규칙을 통과한 수 (v1 → v4). 모델 정확도가 아니라 정한 규칙을 지킨 개수 |
 | **4명** | 실제 테스터 피드백으로 모바일 한글 줄바꿈을 고치고 재배포 |
-| **191개** | 자동 테스트. PR·push마다 GitHub Actions에서 실행 |
+| **215개** | 자동 테스트. PR·push마다 GitHub Actions에서 실행 |
 
 `Java 21` `Spring Boot 4.0.9` `Spring Data JPA` `MySQL 8.4` `Flyway` `Docker` `GitHub Actions` `Gemini API`
 
@@ -111,7 +111,7 @@ PUT  /products/{id}/description            확인·수정한 설명을 별도 �
 
 | 구분 | 환경 | 확인하는 것 |
 |---|---|---|
-| 자동 테스트 (현재 191개) | [GitHub Actions](https://github.com/Binic0329/product-api/actions), Testcontainers MySQL 8.4 | PR·push마다 단위·통합 테스트. AI는 가짜 Gemini 서버로 대신해 키 없이 실행 |
+| 자동 테스트 (현재 215개) | [GitHub Actions](https://github.com/Binic0329/product-api/actions), Testcontainers MySQL 8.4 | PR·push마다 단위·통합 테스트. AI는 가짜 Gemini 서버로 대신해 키 없이 실행 |
 | 수동 확인 | 로컬 MySQL, 배포 환경 MySQL | 실제 서버에 요청([`api.http`](api.http))을 보내 상태 코드를 확인하고, DB를 직접 조회해 저장 결과 확인 |
 
 대표 검증 사례:
@@ -456,7 +456,7 @@ Story 9까지는 Hibernate가 `products` 테이블을 만들었기 때문에, Fl
 | `ProductControllerTest` | MockMvc + 가짜 Service | 상태 코드, 입력값 검증, 응답 필드 순서, 설명 1000자 허용 / 1001자 거부, 검색 파라미터 전달·기본값, 잘못된 검색 조건 400(q 255/256자, 가격 경계, 숫자 아님) |
 | `GlobalExceptionHandlerTest` | MockMvc | 오류 응답 형식, ErrorCode별 상태 코드·메시지, 내부 정보 비노출, 쿼리 파라미터 타입 변환 실패의 고정 메시지 |
 | `ProductTest` | 단위 테스트 | 상품 수정 시 설명 유지, 설명 저장 시 이름·가격 유지 |
-| `ProductApiIntegrationTest` | Spring Boot + MySQL 컨테이너 | Controller부터 DB까지 실제 저장·수정·삭제 |
+| `ProductApiIntegrationTest` | Spring Boot + MySQL 컨테이너 | Controller부터 DB까지 실제 저장·수정·삭제, 동시 수정 시 가격 유지 |
 | `ProductSearchIntegrationTest` | Spring Boot + MySQL 컨테이너 | 이름 검색(대소문자 무시, `%`·`_` 글자 검색), 가격 범위 양 끝 포함, 정렬 방향, 같은 값의 id 순서, 조건 조합, 조건 없을 때 기존 동작 |
 | `StubAiDescriptionClientTest` | 단위 테스트 | Stub 설명 문구, 가격 쉼표 형식, 경계값 |
 | `ProductDescriptionServiceTest` | Mockito (가짜 Service, 가짜 AI) | 404 시 AI 미호출, 호출 제한 429, AI 실패 502, 한도 초과 503, 지연 504, 빈 응답 502, 사용량 로그 |
