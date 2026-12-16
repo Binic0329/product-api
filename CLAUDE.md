@@ -26,7 +26,7 @@
 | 패키지 | 들어 있는 것 |
 |---|---|
 | (루트) | `ProductApiApplication` (`Clock` Bean) |
-| `product` | 상품 CRUD와 설명 저장: `Product`, `ProductRepository`, `ProductService`, `ProductController`, `ProductRequest`, `ProductResponse`, `ProductDescriptionRequest`, `ProductNotFoundException` |
+| `product` | 상품 CRUD와 설명 저장: `Product`, `ProductRepository`, `ProductService`, `ProductController`, `ProductRequest`, `ProductResponse`, `ProductDescriptionRequest`, `ProductSearchCondition`, `ProductNotFoundException` |
 | `description` | AI 설명 초안 생성: `ProductDescriptionController`, `ProductDescriptionService`, `ProductDescriptionResponse` |
 | `ai` | 외부 AI 호출과 호출 제한: `AiDescriptionClient`, `StubAiDescriptionClient`, `GeminiAiDescriptionClient`, `AiRateLimiter`, `AiClientException`, `AiUnavailableException`, `AiTimeoutException` |
 | `common.error` | 오류 응답: `GlobalExceptionHandler`, `ApiErrorResponse`, `ErrorCode`, `BusinessException` |
@@ -42,6 +42,7 @@
 | `ProductService` | 비즈니스 로직과 트랜잭션(`@Transactional`). 없는 상품은 `ProductNotFoundException`(→ 404). 값은 `Product.changeInfo`/`changeDescription`으로 바꾸고, `updateDescription`은 설명만 바꾼다 |
 | `ProductRepository` | `JpaRepository<Product, Long>`. DB 접근만 담당 |
 | `Product` | JPA Entity (`products` 테이블). id는 `@GeneratedValue(IDENTITY)`로 DB가 생성. setter 없이 `changeInfo(name, price)`(설명 유지), `changeDescription(description)`으로만 값을 바꾼다. `description`(최대 1000자, null 허용) |
+| `ProductSearchCondition` | `GET /products` 쿼리 파라미터 DTO(`@Valid`). 검증 규칙은 여기에 둔다 |
 | `ProductRequest` | POST/PUT 요청 DTO. 검증 규칙은 여기에 둔다. description은 받지 않는다 |
 | `ProductResponse` | 상품 응답 record `{id, name, price, description}`. 상품 API는 Entity를 그대로 응답하지 않는다 |
 | `ProductDescriptionRequest` | 설명 저장 요청 DTO. `@NotBlank`, `@Size(max = 1000)` |
@@ -68,7 +69,7 @@
 
 | Method | URL | 성공 | 실패 |
 |---|---|---|---|
-| GET | `/products` | 200 | - |
+| GET | `/products` | 200 | 400 |
 | GET | `/products/{id}` | 200 | 404 |
 | POST | `/products` | 201 | 400, 401 |
 | PUT | `/products/{id}` | 200 | 400, 401, 404 |
@@ -84,6 +85,14 @@ API 키 (Story 14):
 - 키 값은 코드·로그·응답·문서에 넣지 않는다. 비교는 `MessageDigest.isEqual`(상수 시간)
 
 상품 응답 (`ProductResponse`): `{"id": 1, "name": "...", "price": 1000, "description": null}`. 필드 순서는 id, name, price, description
+
+목록 검색·필터·정렬 (Story 16, `GET /products`):
+- 선택 쿼리 파라미터 `q`, `minPrice`, `maxPrice`, `sort`, `order`. 하나도 없으면 기존처럼 전체를 id 오름차순으로 돌려주고 응답은 배열 그대로다 (`index.html`이 의존한다). 페이징은 없다
+- `q`: 이름만 부분 일치, `lower()`로 대소문자 무시, `%`·`_`·`!`는 이스케이프(`!`)해서 글자 그대로 검색, 공백만 있으면 무시, 최대 255자
+- 가격: `@Min(0)`, 양 끝 포함, `minPrice` ≤ `maxPrice`. `sort`는 `id|name|price`만(허용 목록), `order`는 `asc|desc`(대소문자 무시). 정렬 기준이 id가 아니면 id 오름차순을 2차 기준으로 붙인다
+- 규칙 위반은 400이고 틀린 값을 무시하지 않는다. 메시지 예: `sort must be one of: id, name, price`, `order must be asc or desc`, `maxPrice must be greater than or equal to minPrice`
+- 숫자가 아닌 가격·`Integer` 범위 초과(타입 변환 실패)는 `<필드> must be a valid integer`. Spring 기본 문구에 Java 클래스명이 들어 있어서 `GlobalExceptionHandler.handleMethodArgumentNotValid`가 `isBindingFailure()`일 때 고정 문구로 바꾼다. 정수가 아닌 필드를 DTO로 받게 되면 이 문구를 함께 고친다
+- 조건 조립은 `JpaSpecificationExecutor`(Specification). 새 라이브러리 없음
 
 설명 검토·저장 (Story 10):
 - AI 초안 생성(`generate-description`)은 미리보기 전용이다. DB에 저장하지 않는다
@@ -182,10 +191,11 @@ CI (GitHub Actions):
 | 테스트 | 방식 |
 |---|---|
 | `ProductServiceTest` | Mockito로 가짜 `ProductRepository` 주입, 비즈니스 규칙 검증 |
-| `ProductControllerTest` | MockMvc standaloneSetup + 가짜 `ProductService`. 상태 코드, 검증, 잘못된 요청이 Service에 닿지 않는지(`verifyNoInteractions`) |
-| `GlobalExceptionHandlerTest` | 오류 응답 형식, 모든 `ErrorCode`의 상태 코드·메시지, detail·500 시 내부 정보 비노출 (테스트 전용 `FailingController` 사용) |
+| `ProductControllerTest` | MockMvc standaloneSetup + 가짜 `ProductService`. 상태 코드, 검증, 잘못된 요청이 Service에 닿지 않는지(`verifyNoInteractions`), 검색 파라미터 전달·기본값·잘못된 검색 조건 400 |
+| `GlobalExceptionHandlerTest` | 오류 응답 형식, 모든 `ErrorCode`의 상태 코드·메시지, detail·500 시 내부 정보 비노출, 쿼리 파라미터 타입 변환 실패 고정 메시지 (테스트 전용 `FailingController` 사용) |
 | `ProductTest` | `changeInfo`가 설명을 유지하는지, `changeDescription`이 이름·가격을 유지하는지 |
 | `ProductApiIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너. Controller부터 DB까지 실제 저장·수정·삭제 확인 |
+| `ProductSearchIntegrationTest` | `@SpringBootTest` + MySQL 컨테이너. 이름 검색(대소문자, `%`·`_`), 가격 양 끝 포함, 정렬 방향, 같은 값의 id 순서, 조건 조합 |
 | `ProductApiApplicationTests` | 컨텍스트 로딩 |
 | `StubAiDescriptionClientTest` | Stub 문구, `Locale.KOREA` 천 단위 쉼표, 0원·255자 경계값 |
 | `ProductDescriptionServiceTest` | Mockito로 가짜 `ProductService`·`AiDescriptionClient` 주입. 404 시 AI 미호출, 429, 502/503/504 변환, 빈 응답 502, 사용량 로그 |

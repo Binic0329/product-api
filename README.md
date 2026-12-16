@@ -173,7 +173,7 @@ AI가 선택지와 장단점을 제시하면 최종 결정은 직접 내렸습�
 
 | Method | URL | 설명 | 성공 | 실패 |
 |---|---|---|---|---|
-| GET | `/products` | 전체 상품 조회 | 200 | - |
+| GET | `/products` | 전체 상품 조회 (선택: 검색·가격 범위·정렬) | 200 | 400 |
 | GET | `/products/{id}` | 상품 단건 조회 | 200 | 404 |
 | POST | `/products` | 상품 등록 | 201 | 400, 401 |
 | PUT | `/products/{id}` | 상품 수정 | 200 | 400, 401, 404 |
@@ -221,6 +221,21 @@ AI가 선택지와 장단점을 제시하면 최종 결정은 직접 내렸습�
 - `name`: 필수, 공백만 있는 값 불가, 최대 255자
 - `price`: 필수, 0 이상
 - 상품 등록·수정으로는 설명을 바꿀 수 없습니다. 이름·가격을 수정해도 저장된 설명은 유지됩니다.
+
+**목록 검색·필터·정렬 (`GET /products`)**
+
+모두 선택 쿼리 파라미터이고, 하나도 없으면 전체를 id 오름차순으로 돌려줍니다. 응답은 기존과 같은 배열입니다.
+
+| 파라미터 | 설명 | 규칙 |
+|---|---|---|
+| `q` | 이름 부분 일치 검색 (대소문자 무시) | 최대 255자, 공백만 있으면 무시, `%`·`_`는 글자 그대로 검색 |
+| `minPrice`, `maxPrice` | 가격 범위 (양 끝 포함) | 0 이상 정수, `minPrice` ≤ `maxPrice` |
+| `sort` | 정렬 기준 | `id`(기본), `name`, `price` |
+| `order` | 정렬 방향 | `asc`(기본), `desc` (대소문자 무시) |
+
+- 정렬 값이 같은 상품은 id 오름차순으로 나옵니다.
+- 규칙을 어기면 400 `{"status": 400, "message": "..."}`입니다 (예: `sort must be one of: id, name, price`, `minPrice must be a valid integer`). 틀린 값을 조용히 무시하지 않습니다.
+- 페이징은 지원하지 않습니다.
 
 **설명 저장 (`PUT /products/{id}/description`)**
 
@@ -437,11 +452,12 @@ Story 9까지는 Hibernate가 `products` 테이블을 만들었기 때문에, Fl
 
 | 테스트 | 방식 | 검증 내용 |
 |---|---|---|
-| `ProductServiceTest` | Mockito (가짜 Repository) | 조회·등록·수정·삭제, 404 처리, 설명 저장, 수정 시 설명 유지 |
-| `ProductControllerTest` | MockMvc + 가짜 Service | 상태 코드, 입력값 검증, 응답 필드 순서, 설명 1000자 허용 / 1001자 거부 |
-| `GlobalExceptionHandlerTest` | MockMvc | 오류 응답 형식, ErrorCode별 상태 코드·메시지, 내부 정보 비노출 |
+| `ProductServiceTest` | Mockito (가짜 Repository) | 조회·등록·수정·삭제, 404 처리, 설명 저장, 수정 시 설명 유지, 기본 정렬(id 오름차순)과 id 2차 정렬 |
+| `ProductControllerTest` | MockMvc + 가짜 Service | 상태 코드, 입력값 검증, 응답 필드 순서, 설명 1000자 허용 / 1001자 거부, 검색 파라미터 전달·기본값, 잘못된 검색 조건 400(q 255/256자, 가격 경계, 숫자 아님) |
+| `GlobalExceptionHandlerTest` | MockMvc | 오류 응답 형식, ErrorCode별 상태 코드·메시지, 내부 정보 비노출, 쿼리 파라미터 타입 변환 실패의 고정 메시지 |
 | `ProductTest` | 단위 테스트 | 상품 수정 시 설명 유지, 설명 저장 시 이름·가격 유지 |
 | `ProductApiIntegrationTest` | Spring Boot + MySQL 컨테이너 | Controller부터 DB까지 실제 저장·수정·삭제 |
+| `ProductSearchIntegrationTest` | Spring Boot + MySQL 컨테이너 | 이름 검색(대소문자 무시, `%`·`_` 글자 검색), 가격 범위 양 끝 포함, 정렬 방향, 같은 값의 id 순서, 조건 조합, 조건 없을 때 기존 동작 |
 | `StubAiDescriptionClientTest` | 단위 테스트 | Stub 설명 문구, 가격 쉼표 형식, 경계값 |
 | `ProductDescriptionServiceTest` | Mockito (가짜 Service, 가짜 AI) | 404 시 AI 미호출, 호출 제한 429, AI 실패 502, 한도 초과 503, 지연 504, 빈 응답 502, 사용량 로그 |
 | `ProductDescriptionControllerTest` | MockMvc + 가짜 Service | 상태 코드, 오류 형식, AI 내부 메시지 비노출 |

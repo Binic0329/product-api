@@ -63,6 +63,25 @@ class GlobalExceptionHandlerTest {
             .andExpect(jsonPath("$.message").value("name must not be blank"));
     }
 
+    // 쿼리 파라미터 타입 변환 실패: 필드명만 알려 주고 Spring 내부 문구(클래스명 등)는 숨긴다
+    @Test
+    void typeMismatchOfQueryParameterReturnsFixedMessage() throws Exception {
+        mockMvc.perform(get("/products").param("minPrice", "abc"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.message").value("minPrice must be a valid integer"));
+
+        // Integer 범위를 넘는 값도 같은 메시지
+        mockMvc.perform(get("/products").param("maxPrice", "99999999999"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("maxPrice must be a valid integer"));
+
+        // 변환 실패와 다른 검증 실패가 함께 있어도 정렬해서 연결한다
+        mockMvc.perform(get("/products").param("minPrice", "abc").param("sort", "x"))
+            .andExpect(jsonPath("$.message").value(
+                "minPrice must be a valid integer, sort must be one of: id, name, price"));
+    }
+
     @Test
     void multipleValidationErrorsAreJoined() throws Exception {
         mockMvc.perform(post("/products")
