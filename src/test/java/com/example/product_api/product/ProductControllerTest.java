@@ -1,5 +1,6 @@
 package com.example.product_api.product;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
@@ -21,6 +22,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -45,12 +47,118 @@ class ProductControllerTest {
 
     @Test
     void getProductsReturnsList() throws Exception {
-        when(productService.findAll()).thenReturn(List.of(product(1L, "Keyboard", 50000)));
+        when(productService.findAll(any(ProductSearchCondition.class))).thenReturn(List.of(product(1L, "Keyboard", 50000)));
 
         mockMvc.perform(get("/products"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(1))
             .andExpect(jsonPath("$[0].name").value("Keyboard"));
+    }
+
+    // 파라미터가 없으면 기본값(id 오름차순, 조건 없음)이 Service로 간다
+    @Test
+    void getProductsWithoutParametersUsesDefaults() throws Exception {
+        when(productService.findAll(any(ProductSearchCondition.class))).thenReturn(List.of());
+
+        mockMvc.perform(get("/products")).andExpect(status().isOk());
+
+        ArgumentCaptor<ProductSearchCondition> captor = ArgumentCaptor.forClass(ProductSearchCondition.class);
+        verify(productService).findAll(captor.capture());
+        ProductSearchCondition condition = captor.getValue();
+        assertThat(condition.getQ()).isNull();
+        assertThat(condition.getMinPrice()).isNull();
+        assertThat(condition.getMaxPrice()).isNull();
+        assertThat(condition.getSort()).isEqualTo("id");
+        assertThat(condition.getOrder()).isEqualTo("asc");
+    }
+
+    @Test
+    void getProductsPassesSearchParametersToService() throws Exception {
+        when(productService.findAll(any(ProductSearchCondition.class))).thenReturn(List.of());
+
+        mockMvc.perform(get("/products")
+                .param("q", "key").param("minPrice", "1000").param("maxPrice", "5000")
+                .param("sort", "price").param("order", "desc"))
+            .andExpect(status().isOk());
+
+        ArgumentCaptor<ProductSearchCondition> captor = ArgumentCaptor.forClass(ProductSearchCondition.class);
+        verify(productService).findAll(captor.capture());
+        ProductSearchCondition condition = captor.getValue();
+        assertThat(condition.getQ()).isEqualTo("key");
+        assertThat(condition.getMinPrice()).isEqualTo(1000);
+        assertThat(condition.getMaxPrice()).isEqualTo(5000);
+        assertThat(condition.getSort()).isEqualTo("price");
+        assertThat(condition.getOrder()).isEqualTo("desc");
+    }
+
+    @Test
+    void getProductsAcceptsEqualMinAndMaxPriceAndZero() throws Exception {
+        when(productService.findAll(any(ProductSearchCondition.class))).thenReturn(List.of());
+
+        mockMvc.perform(get("/products").param("minPrice", "0").param("maxPrice", "0"))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/products").param("minPrice", "500").param("maxPrice", "500"))
+            .andExpect(status().isOk());
+    }
+
+    @Test
+    void getProductsAcceptsUpperCaseOrder() throws Exception {
+        when(productService.findAll(any(ProductSearchCondition.class))).thenReturn(List.of());
+
+        mockMvc.perform(get("/products").param("order", "DESC")).andExpect(status().isOk());
+    }
+
+    @Test
+    void getProductsAllowsQWith255ButRejects256Characters() throws Exception {
+        when(productService.findAll(any(ProductSearchCondition.class))).thenReturn(List.of());
+
+        mockMvc.perform(get("/products").param("q", "a".repeat(255))).andExpect(status().isOk());
+
+        mockMvc.perform(get("/products").param("q", "a".repeat(256)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.message").value("q must be at most 255 characters"));
+    }
+
+    @Test
+    void getProductsRejectsInvalidSearchParameters() throws Exception {
+        String[][] cases = {
+            {"sort", "description", "sort must be one of: id, name, price"},
+            {"sort", "", "sort must be one of: id, name, price"},
+            {"order", "up", "order must be asc or desc"},
+            {"minPrice", "-1", "minPrice must be greater than or equal to 0"},
+            {"maxPrice", "-1", "maxPrice must be greater than or equal to 0"},
+        };
+        for (String[] c : cases) {
+            mockMvc.perform(get("/products").param(c[0], c[1]))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(c[2]));
+        }
+
+        // 잘못된 요청은 Service(DB)까지 가지 않는다
+        verifyNoInteractions(productService);
+    }
+
+    @Test
+    void getProductsRejectsMinPriceGreaterThanMaxPrice() throws Exception {
+        mockMvc.perform(get("/products").param("minPrice", "2000").param("maxPrice", "1999"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("maxPrice must be greater than or equal to minPrice"));
+
+        verifyNoInteractions(productService);
+    }
+
+    // 숫자가 아닌 가격: 400이어야 하고, Spring 내부 변환 오류 문구가 응답에 나오면 안 된다
+    @Test
+    void getProductsRejectsNonNumericPriceWithoutLeakingInternals() throws Exception {
+        mockMvc.perform(get("/products").param("minPrice", "abc"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Failed to convert"))))
+            .andExpect(content().string(org.hamcrest.Matchers.not(containsString("java.lang"))));
+
+        verifyNoInteractions(productService);
     }
 
     @Test

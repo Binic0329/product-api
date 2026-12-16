@@ -26,9 +26,10 @@ public class ProductController {
     }
 
     // 응답은 Entity 대신 ProductResponse로 바꿔서 돌려준다
+    // 검색·가격 범위·정렬은 모두 선택 쿼리 파라미터다. 없으면 전체를 id 오름차순으로 돌려준다
     @GetMapping
-    public List<ProductResponse> getProducts() {
-        return productService.findAll().stream()
+    public List<ProductResponse> getProducts(@Valid ProductSearchCondition condition) {
+        return productService.findAll(condition).stream()
             .map(ProductResponse::from)
             .toList();
     }

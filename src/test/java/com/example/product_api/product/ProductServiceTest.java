@@ -14,6 +14,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class ProductServiceTest {
@@ -29,10 +31,42 @@ class ProductServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void findAllReturnsProductsFromRepository() {
-        when(productRepository.findAll()).thenReturn(List.of(product(1L, "Keyboard", 50000)));
+        when(productRepository.findAll(any(Specification.class), any(Sort.class)))
+            .thenReturn(List.of(product(1L, "Keyboard", 50000)));
 
-        assertThat(productService.findAll()).hasSize(1);
+        assertThat(productService.findAll(new ProductSearchCondition())).hasSize(1);
+    }
+
+    // 기본값은 id 오름차순
+    @Test
+    @SuppressWarnings("unchecked")
+    void findAllSortsByIdAscendingByDefault() {
+        productService.findAll(new ProductSearchCondition());
+
+        assertThat(capturedSort()).isEqualTo(Sort.by(Sort.Direction.ASC, "id"));
+    }
+
+    // 값이 같은 상품의 순서가 요청마다 달라지지 않도록 id를 2차 기준으로 붙인다
+    @Test
+    @SuppressWarnings("unchecked")
+    void findAllAddsIdAsSecondarySortKey() {
+        ProductSearchCondition condition = new ProductSearchCondition();
+        condition.setSort("price");
+        condition.setOrder("DESC");
+
+        productService.findAll(condition);
+
+        assertThat(capturedSort()).isEqualTo(
+            Sort.by(Sort.Order.desc("price"), Sort.Order.asc("id")));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Sort capturedSort() {
+        ArgumentCaptor<Sort> captor = ArgumentCaptor.forClass(Sort.class);
+        verify(productRepository).findAll(any(Specification.class), captor.capture());
+        return captor.getValue();
     }
 
     @Test
@@ -134,7 +168,7 @@ class ProductServiceTest {
 
         assertThatThrownBy(() -> productService.delete(99L))
             .isInstanceOf(ProductNotFoundException.class);
-        verify(productRepository, never()).delete(any());
+        verify(productRepository, never()).delete(any(Product.class));
     }
 
     // DB에서 읽어 온 것처럼 id가 채워진 Product를 만든다

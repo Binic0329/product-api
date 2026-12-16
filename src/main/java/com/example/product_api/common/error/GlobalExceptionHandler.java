@@ -32,7 +32,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         WebRequest request
     ) {
         String message = ex.getBindingResult().getFieldErrors().stream()
-            .map(error -> error.getDefaultMessage())
+            // 타입 변환 실패(예: minPrice=abc)의 기본 메시지에는 Java 클래스명이 들어 있어서 고정 문구로 바꾼다
+            .map(error -> error.isBindingFailure()
+                ? error.getField() + " must be a valid integer"
+                : error.getDefaultMessage())
             .sorted()
             .collect(Collectors.joining(", "));
         return error(HttpStatus.BAD_REQUEST, message);

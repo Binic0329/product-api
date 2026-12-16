@@ -2,6 +2,8 @@ package com.example.product_api.product;
 
 import java.util.List;
 
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,8 +16,35 @@ public class ProductService {
         this.productRepository = productRepository;
     }
 
-    public List<Product> findAll() {
-        return productRepository.findAll();
+    // 검색·가격 범위·정렬. 조건이 없으면 전체를 id 오름차순으로 돌려준다
+    public List<Product> findAll(ProductSearchCondition condition) {
+        Specification<Product> spec = Specification.unrestricted();
+
+        String q = condition.getQ() == null ? "" : condition.getQ().trim();
+        if (!q.isEmpty()) {
+            // 대소문자는 DB 설정과 무관하게 lower()로 맞추고, %와 _는 와일드카드가 아니라 글자로 검색한다
+            String pattern = "%" + escapeLike(q.toLowerCase()) + "%";
+            spec = spec.and((root, query, cb) -> cb.like(cb.lower(root.get("name")), pattern, LIKE_ESCAPE));
+        }
+        if (condition.getMinPrice() != null) {
+            spec = spec.and((root, query, cb) -> cb.greaterThanOrEqualTo(root.get("price"), condition.getMinPrice()));
+        }
+        if (condition.getMaxPrice() != null) {
+            spec = spec.and((root, query, cb) -> cb.lessThanOrEqualTo(root.get("price"), condition.getMaxPrice()));
+        }
+
+        // 값이 같은 상품의 순서가 요청마다 달라지지 않도록 id를 2차 기준으로 붙인다
+        Sort sort = Sort.by(Sort.Direction.fromString(condition.getOrder()), condition.getSort());
+        if (!"id".equals(condition.getSort())) {
+            sort = sort.and(Sort.by(Sort.Direction.ASC, "id"));
+        }
+        return productRepository.findAll(spec, sort);
+    }
+
+    private static final char LIKE_ESCAPE = '!';
+
+    private static String escapeLike(String text) {
+        return text.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     public Product findById(Long id) {
